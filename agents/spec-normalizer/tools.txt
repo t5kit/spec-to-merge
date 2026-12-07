@@ -4,11 +4,12 @@
 # "allow:" lines are permission rules that are pre-approved (--allowedTools).
 # Edit(path) rules cover every file-editing tool, including Write.
 # Everything else is denied (--permission-mode dontAsk).
-# {inbox} and {spec} are replaced with the configured paths by
-# scripts/run-agent.sh.
+# {inbox} and {spec} are replaced with the configured paths, and {validate}
+# with a Bash rule for scripts/validate_spec.py, by scripts/run-agent.sh.
 #
-# No shell, no network, no GitHub access. Inbox hashes are computed by
-# scripts/run-agent.sh and passed in the run message. The workflow that runs this
+# No network, no GitHub access, and no shell except the spec validator
+# ({validate}). Inbox hashes are computed by scripts/run-agent.sh and passed
+# in the run message. The workflow that runs this
 # agent opens the PR and posts questions itself.
 
 tools: Read
@@ -16,7 +17,9 @@ tools: Glob
 tools: Grep
 tools: Edit
 tools: Write
+tools: Bash
 
 allow: Read({inbox}/**)
 allow: Read({spec}/**)
 allow: Edit({spec}/**)
+allow: {validate}

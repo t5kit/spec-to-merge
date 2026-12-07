@@ -237,7 +237,10 @@ Rules for the file:
 
 ## Check your work
 
-Before finishing, re-read `plan.yml` and check:
+Before finishing, run the spec validator given in the run message and fix
+every problem it reports, until it prints OK. It checks keys, references,
+cycles, citations and coverage. Then re-read `plan.yml` and check what it
+cannot:
 
 - every key is unique, and every `parent` and `depends_on` key exists;
 - dependencies have no cycles, and no unit depends on its own parent or child;
@@ -257,7 +260,8 @@ Before finishing, re-read `plan.yml` and check:
 
 Your final message must be exactly this summary: start with the
 `<!-- s2m:agent=issue-planner -->` line, and write nothing before or after
-it. The workflow uses the whole message as the pull request body. Omit a
+it, including no attribution or signature line such as "Generated with
+...". The workflow uses the whole message as the pull request body. Omit a
 section if it would be empty.
 
 ```markdown

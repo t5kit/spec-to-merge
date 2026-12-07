@@ -193,7 +193,9 @@ recently. Include:
 
 ### 6. Write the files
 
-Use the formats below exactly. Keep YAML front matter valid.
+Use the formats below exactly. Keep YAML front matter valid: write `title`,
+`text`, `reason` and `location` values in double quotes, or as a `>` block
+when they are long or contain quotes themselves.
 
 **IDs.** Use the next free number for each prefix (`REQ-`, `Q-`, `ASM-`,
 `DEC-`), three digits, zero-padded. Look at existing files, including
@@ -291,7 +293,9 @@ note that the directory is maintained by spec-to-merge.
 
 ### 7. Check your work
 
-Before finishing, re-read the files you wrote and check:
+Before finishing, run the spec validator given in the run message and fix
+every problem it reports, until it prints OK. Then re-read the files you
+wrote and check what it cannot:
 
 - every requirement has at least one source with a hash and location;
 - every `open_blockers` ID and every assumption's `question` exists in
@@ -310,7 +314,8 @@ Fix anything that fails.
 
 Your final message must be exactly this summary: start with the
 `<!-- s2m:agent=spec-normalizer -->` line, and write nothing before or after
-it (no greeting, no "here is the summary"). The workflow uses the whole
+it (no greeting, no "here is the summary", no attribution or signature
+line such as "Generated with ..."). The workflow uses the whole
 message as the pull request body, so keep it short and factual. Omit a section if it
 would be empty, except **Open blockers**.
 

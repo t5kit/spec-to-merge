@@ -4,10 +4,11 @@
 # "allow:" lines are permission rules that are pre-approved (--allowedTools).
 # Edit(path) rules cover every file-editing tool, including Write.
 # Everything else is denied (--permission-mode dontAsk).
-# {inbox} and {spec} are replaced with the configured paths by
-# scripts/run-agent.sh.
+# {inbox} and {spec} are replaced with the configured paths, and {validate}
+# with a Bash rule for scripts/validate_spec.py, by scripts/run-agent.sh.
 #
-# No shell, no network, no GitHub access. The workflow that runs this agent
+# No network, no GitHub access, and no shell except the spec validator
+# ({validate}). The workflow that runs this agent
 # creates the issues and applies labels itself.
 
 tools: Read
@@ -15,8 +16,10 @@ tools: Glob
 tools: Grep
 tools: Edit
 tools: Write
+tools: Bash
 
 allow: Read({spec}/**)
 allow: Edit({spec}/plan.yml)
 allow: Edit({spec}/feedback.yml)
 allow: Edit({spec}/questions/**)
+allow: {validate}
