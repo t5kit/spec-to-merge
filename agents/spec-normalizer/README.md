@@ -21,15 +21,18 @@ files questions for doubts (§5).
 
 ## Running locally
 
-```sh
-scripts/run-agent.sh spec-normalizer <target-dir> [inbox-path] [spec-path]
-```
-
-Try it on the fictional example and check the result against
+Try it on the fictional example (copied to a temporary directory first) and
+check the result against
 [examples/sample-project/expected.md](../../examples/sample-project/expected.md):
 
 ```sh
-scripts/run-agent.sh spec-normalizer examples/sample-project
+scripts/run-agent.sh spec-normalizer --sample
+```
+
+Run it on your own project repository (it must be outside spec-to-merge):
+
+```sh
+scripts/run-agent.sh spec-normalizer <target-dir> [inbox-path] [spec-path]
 ```
 
 Requires the `claude` CLI and either a logged-in session or

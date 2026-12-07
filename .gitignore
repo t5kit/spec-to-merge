@@ -20,6 +20,3 @@ __pycache__/
 # Local runs
 .claude/settings.local.json
 tmp/
-
-# Output of local example runs
-examples/sample-project/spec/

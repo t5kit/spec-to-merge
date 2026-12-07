@@ -261,8 +261,10 @@ Fix anything that fails.
 
 ## Final summary
 
-End the run with this message and nothing after it. The workflow uses it as
-the pull request body, so keep it short and factual. Omit a section if it
+Your final message must be exactly this summary: start with the
+`<!-- s2m:agent=spec-normalizer -->` line, and write nothing before or after
+it (no greeting, no "here is the summary"). The workflow uses the whole
+message as the pull request body, so keep it short and factual. Omit a section if it
 would be empty, except **Open blockers**.
 
 ```markdown

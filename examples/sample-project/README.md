@@ -11,8 +11,6 @@ community library that lends tools to people in a made-up town.
 ```
 sample-project/
 ├── inbox/        # raw documents, written the way people actually write
-├── spec/         # normalized spec, written by spec-normalizer (not committed
-│                 # until the format is stable; see below)
 └── expected.md   # what a correct spec-normalizer run should produce
 ```
 
@@ -21,11 +19,16 @@ sample-project/
 From the repository root:
 
 ```sh
-scripts/run-agent.sh spec-normalizer examples/sample-project
+scripts/run-agent.sh spec-normalizer --sample
 ```
 
-Then compare `examples/sample-project/spec/` and the printed summary with
-[expected.md](expected.md). Delete `spec/` to run again from scratch.
+The project is copied to a fresh temporary directory and the agent runs
+there, so this directory never changes and every run starts clean. The
+script prints where the output went. Compare that `spec/` directory and the
+printed summary with [expected.md](expected.md).
+
+Running the script directly on this directory is refused on purpose: real
+documents must never be processed inside the public repository.
 
 ## Traps in the inbox
 
