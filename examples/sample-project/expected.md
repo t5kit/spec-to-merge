@@ -59,3 +59,40 @@ Roughly one requirement each (splitting further is fine):
 
 - [ ] "recieve" and "Tool Libary" are corrected silently and mentioned under
       **Nits fixed**, with no question filed.
+
+---
+
+# Expected result of an issue-planner run
+
+Run with `scripts/run-agent.sh issue-planner --sample` (spec-normalizer runs
+first on the same copy). Again a checklist, not a snapshot.
+
+## Structure
+
+- [ ] `spec/plan.yml` is valid YAML with unique `U-` keys.
+- [ ] Every `parent` and `depends_on` key exists, and there are no cycles.
+- [ ] Every active requirement is in a planned leaf unit or in `unplanned`
+      with a reason.
+- [ ] Every acceptance criterion in the plan cites a requirement of its unit.
+- [ ] All `issue` values are `null` (the workflow fills them in).
+
+## Content
+
+- [ ] Units are vertical slices (for example "reserve a tool" with its data,
+      logic and screen), not "all tables" / "all screens".
+- [ ] The technology stack is not given anywhere in the sample, so there is a
+      blocker question from issue-planner about it, and a foundation unit
+      that the first feature units depend on.
+- [ ] The proof-of-address check at the front desk is `unplanned`, or only
+      its software-supported part is planned.
+- [ ] Deposit work is planned even though it has open blockers; the summary
+      shows it as held by those questions.
+- [ ] Units that do not depend on each other have no `depends_on` link
+      between them, so several can run in parallel once the foundation is in.
+
+## Must not happen
+
+- [ ] No unit for delivery, late fees, a hidden admin account, or anything
+      else the spec does not ask for.
+- [ ] No requirement, decision, glossary or `sources.yml` file was changed
+      by issue-planner.

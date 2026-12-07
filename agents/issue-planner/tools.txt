@@ -1,0 +1,21 @@
+# Tool allowlist for issue-planner.
+#
+# "tools:" lines list the built-in tools the agent can see at all (--tools).
+# "allow:" lines are permission rules that are pre-approved (--allowedTools).
+# Edit(path) rules cover every file-editing tool, including Write.
+# Everything else is denied (--permission-mode dontAsk).
+# {inbox} and {spec} are replaced with the configured paths by
+# scripts/run-agent.sh.
+#
+# No shell, no network, no GitHub access. The workflow that runs this agent
+# creates the issues and applies labels itself.
+
+tools: Read
+tools: Glob
+tools: Grep
+tools: Edit
+tools: Write
+
+allow: Read({spec}/**)
+allow: Edit({spec}/plan.yml)
+allow: Edit({spec}/questions/**)

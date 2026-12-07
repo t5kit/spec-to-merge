@@ -6,8 +6,9 @@
 #   scripts/run-agent.sh <agent> <target-dir> [inbox-path] [spec-path]
 #
 #   agent        directory name under agents/ (e.g. spec-normalizer)
-#   --sample     copy examples/sample-project to a fresh temporary directory
-#                and run there; this repository is left untouched
+#   --sample     run on a fresh temporary copy of examples/sample-project,
+#                preceded by the earlier pipeline agents (see run-sample.sh);
+#                this repository is left untouched
 #   target-dir   your own project repository (must be outside spec-to-merge)
 #   inbox-path   relative to target-dir, default "inbox"
 #   spec-path    relative to target-dir, default "spec"
@@ -40,11 +41,7 @@ done
 
 if [[ "$target" == "--sample" ]]; then
   [[ $# -eq 2 ]] || die "--sample takes no inbox or spec path"
-  tmp_base="${TMPDIR:-/tmp}"
-  target="$(mktemp -d "${tmp_base%/}/s2m-sample.XXXXXX")"
-  cp -R "$root/examples/sample-project/." "$target/"
-  rm -rf "$target/spec"
-  echo "run-agent: sample copied to $target" >&2
+  exec "$root/scripts/run-sample.sh" "$agent"
 else
   [[ -d "$target" ]] || die "no such directory: $target"
   target="$(cd "$target" && pwd -P)"

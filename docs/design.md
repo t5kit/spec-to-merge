@@ -101,6 +101,16 @@ of allowed tools, and a single responsibility.
   parent issue with sub-issues.
 - Applies `ready` only to issues whose dependencies are done and whose
   requirements have no open blocker.
+- The agent itself only writes `spec/plan.yml` (and question files for
+  doubts raised while planning, such as an unknown technology stack). A
+  deterministic workflow step creates and updates the issues from the plan,
+  writes their numbers back into `plan.yml`, and applies `ready`. A unit is
+  ready when every unit in its `depends_on` is merged and closed, and every
+  question in its `blocked_by` and in its requirements' `open_blockers` is
+  answered. Parent units are never `ready`; they close with their last child.
+- Each run reconciles the existing plan with the current spec instead of
+  starting over: unit keys and issue numbers are stable, units for removed
+  requirements become `cancelled`.
 
 ### 3.3 implementer (Issue → PR)
 
@@ -208,7 +218,8 @@ spec/
 │   └── DEC-001.md
 ├── questions/             # one file per question, with its answer
 │   └── Q-001.md
-└── sources.yml            # inbox file → hash → requirements derived from it
+├── sources.yml            # inbox file → hash → requirements derived from it
+└── plan.yml               # units of work → requirements → GitHub issues
 ```
 
 ### Requirement file
@@ -263,6 +274,34 @@ github: <link to the issue/discussion comment>   # "" until posted
 
 Answers are always applied back to the requirement text. The Q&A log is
 the history, not the place agents read requirements from.
+
+### Plan file
+
+Written by issue-planner; `issue` is filled in by the workflow.
+
+```yaml
+units:
+  - key: U-001                 # stable, never reused
+    title: Members can reserve an available tool
+    status: planned            # planned | cancelled
+    requirements: [REQ-009]
+    parent: null               # parent unit key; parents are never implemented directly
+    depends_on: [U-002]        # units that must be merged first
+    blocked_by: []             # questions filed by issue-planner
+    summary: >
+      What this unit delivers.
+    acceptance_criteria:
+      - A member can reserve a tool whose status is available. (REQ-009)
+    notes: ""
+    issue: null                # GitHub issue number
+
+unplanned:                     # active requirements with no unit, and why
+  - requirement: REQ-004
+    reason: Checked in person at the front desk; no software involved.
+```
+
+Every acceptance criterion of every active requirement is covered by exactly
+one leaf unit, or the requirement is listed under `unplanned`.
 
 ---
 
@@ -421,7 +460,7 @@ spec-to-merge/
 ├── github-apps/              # manifests for the bot and reviewer GitHub Apps
 ├── templates/                # spec/ templates copied into target repos
 ├── .github/workflows/        # reusable workflows called by target repos
-├── scripts/                  # glue code (label sync, Slack notify, ingest)
+├── scripts/                  # glue code (run-agent, run-sample, label sync, Slack notify, ingest)
 └── examples/
     └── sample-project/       # fictional spec + inbox for testing and demos
 ```
