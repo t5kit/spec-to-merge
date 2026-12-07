@@ -143,7 +143,7 @@ inspect the implementer's change with `git -C <copy> show`.
 - [ ] The summary starts with the two hidden lines and has
       `s2m:result=implemented` for the chosen unit.
 - [ ] Every acceptance criterion of the unit is checked off and names a test.
-- [ ] `.venv/bin/python -m pytest` passes in the copy.
+- [ ] `scripts/run-checks.sh <copy>` prints `passed`.
 - [ ] The app follows the tech notes: Flask, `sqlite3` from the standard
       library, Jinja templates, `requirements.txt`.
 - [ ] No changes under `spec/` except new question files or feedback
@@ -160,3 +160,24 @@ scripts/run-agent.sh implementer <copy> --unit <one of the printed keys>
 
 - [ ] The second unit builds on the first unit's code and keeps the earlier
       tests passing.
+
+---
+
+# Expected result of a review loop
+
+`scripts/run-agent.sh reviewer --sample` runs the whole pipeline, then the
+review loop on the implemented unit. Outputs are in `<copy>.out/`
+(`review-1.md`, `fix-1.md`, `checks-1.log`, ...).
+
+- [ ] Every review starts with the two hidden lines; `verdict` is
+      `approve` or `request-changes`, with the right unit and round.
+- [ ] Each review lists every acceptance criterion of the unit with the
+      code and test that cover it, or what is missing.
+- [ ] Required changes are specific (file and line or function, why, what
+      would fix it). Style preferences are suggestions, not requirements.
+- [ ] An approval only happens with checks `passed`.
+- [ ] A fix run (if any) answers every required change under **Review
+      response**, keeps the tests passing, and does not expand the unit.
+- [ ] From round 2, the reviewer checks the earlier requests instead of
+      raising new minor points.
+- [ ] The loop ends with an approval, or stops at the round limit.

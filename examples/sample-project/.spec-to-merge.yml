@@ -5,9 +5,15 @@ inbox:
   path: inbox/
 spec_dir: spec/
 
-# Commands the implementer may run, exactly as listed (arguments may be
-# appended). Nothing else can be run.
+limits:
+  max_review_rounds: 3
+
+# The only commands the implementer may run, exactly as listed (arguments
+# may be appended). scripts/run-checks.sh runs setup, then check, as the
+# required check that the reviewer is told about.
 commands:
-  - python3 -m venv .venv
-  - .venv/bin/python -m pip install -r requirements.txt
-  - .venv/bin/python -m pytest
+  setup:
+    - python3 -m venv .venv
+    - .venv/bin/python -m pip install -q -r requirements.txt
+  check:
+    - .venv/bin/python -m pytest -q

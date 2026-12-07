@@ -10,7 +10,8 @@
 # Placeholders filled in by scripts/run-agent.sh:
 #   {spec}      the spec directory
 #   {validate}  a Bash rule for scripts/validate_spec.py on the spec
-#   {commands}  one Bash(<command>:*) rule per entry under `commands:` in the
+#   {commands}  one Bash(<command>:*) rule per entry under `commands.setup`
+#               and `commands.check` in the
 #               target repository's .spec-to-merge.yml
 #
 # No git, no network tools, no general shell. The workflow commits, pushes

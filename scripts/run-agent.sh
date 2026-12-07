@@ -16,20 +16,32 @@
 #                  .spec-to-merge.yml, else "inbox")
 #   --spec PATH    spec path relative to target-dir (default: from
 #                  .spec-to-merge.yml, else "spec")
-#   --unit U-xxx   unit to implement (implementer)
-#   --issue N      GitHub issue number of the unit (implementer, optional)
+#   --unit U-xxx   unit to implement or review (implementer, reviewer)
+#   --issue N      GitHub issue number of the unit (optional)
+#   --base REF     git ref the change is compared with; the diff
+#                  REF...HEAD is passed in (reviewer)
+#   --checks R     result of scripts/run-checks.sh: passed | failed | not-run
+#                  (reviewer; default not-run)
+#   --round N      review round, starting at 1 (reviewer)
+#   --pr-body FILE pull request description to review (reviewer)
+#   --review-file FILE
+#                  review to address; switches implementer to fix mode
+#   --history FILE earlier review or fix summary, oldest first; repeat for
+#                  each one (reviewer, from round 2)
 #
 # Environment:
 #   S2M_MAX_BUDGET_USD   per-run spend limit (default 5)
 #   S2M_MODEL            optional model override
 #
 # Commands an agent may run (for agents whose tools.txt has "{commands}")
-# come from `commands:` in the target's .spec-to-merge.yml.
+# come from `commands.setup` and `commands.check` in the target's
+# .spec-to-merge.yml. The round limit comes from `limits.max_review_rounds`
+# (default 3).
 #
 # The agent's final summary is printed to stdout.
 set -euo pipefail
 
-usage() { sed -n '2,29p' "$0" >&2; exit 2; }
+usage() { sed -n '2,42p' "$0" >&2; exit 2; }
 die() { echo "run-agent: $*" >&2; exit 2; }
 
 [[ $# -ge 2 ]] || usage
@@ -52,9 +64,17 @@ if [[ "$target" == "--sample" ]]; then
   exec "$root/scripts/run-sample.sh" "$agent"
 fi
 
-inbox="" spec="" unit="" issue=""
+inbox="" spec="" unit="" issue="" base="" checks="not-run" round="" pr_body="" review_file=""
+history=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --base)  base="${2:?--base needs a value}"; shift 2 ;;
+    --checks) checks="${2:?--checks needs a value}"; shift 2 ;;
+    --round) round="${2:?--round needs a value}"; shift 2 ;;
+    --pr-body) pr_body="${2:?--pr-body needs a value}"; shift 2 ;;
+    --review-file) review_file="${2:?--review-file needs a value}"; shift 2 ;;
+    --history) [[ -f "${2:?--history needs a value}" ]] || die "no such file: $2"
+               history+=("$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"); shift 2 ;;
     --inbox) inbox="${2:?--inbox needs a value}"; shift 2 ;;
     --spec)  spec="${2:?--spec needs a value}"; shift 2 ;;
     --unit)  unit="${2:?--unit needs a value}"; shift 2 ;;
@@ -62,6 +82,14 @@ while [[ $# -gt 0 ]]; do
     *) die "unknown option: $1" ;;
   esac
 done
+
+case "$checks" in passed|failed|not-run) ;; *) die "--checks must be passed, failed or not-run" ;; esac
+for f in ${pr_body:+"$pr_body"} ${review_file:+"$review_file"}; do
+  [[ -f "$f" ]] || die "no such file: $f"
+done
+# Resolve file options before changing directory.
+[[ -n "$pr_body" ]] && pr_body="$(cd "$(dirname "$pr_body")" && pwd -P)/$(basename "$pr_body")"
+[[ -n "$review_file" ]] && review_file="$(cd "$(dirname "$review_file")" && pwd -P)/$(basename "$review_file")"
 
 [[ -d "$target" ]] || die "no such directory: $target"
 target="$(cd "$target" && pwd -P)"
@@ -74,30 +102,37 @@ esac
 
 cd "$target"
 
-# Read paths and commands from .spec-to-merge.yml (one value per line:
-# inbox, spec, then commands).
+# Read settings from .spec-to-merge.yml as "key<TAB>value" lines.
 config_values() {
   [[ -f .spec-to-merge.yml ]] || return 0
   python3 - <<'PY'
 import sys, yaml
 c = yaml.safe_load(open(".spec-to-merge.yml")) or {}
-inbox = (c.get("inbox") or {}).get("path", "") if isinstance(c.get("inbox"), dict) else ""
-print(str(inbox).rstrip("/"))
-print(str(c.get("spec_dir", "")).rstrip("/"))
-for cmd in c.get("commands") or []:
-    cmd = str(cmd).strip()
-    if "\n" in cmd or not cmd:
-        sys.exit("run-agent: commands must be single, non-empty lines")
-    print(cmd)
+inbox = c.get("inbox") if isinstance(c.get("inbox"), dict) else {}
+print("inbox\t" + str(inbox.get("path", "")).rstrip("/"))
+print("spec\t" + str(c.get("spec_dir", "")).rstrip("/"))
+print("max_rounds\t" + str((c.get("limits") or {}).get("max_review_rounds", "")))
+cmds = c.get("commands") or {}
+if not isinstance(cmds, dict):
+    sys.exit("run-agent: `commands` must have `setup` and/or `check` lists")
+for key in ("setup", "check"):
+    for cmd in cmds.get(key) or []:
+        cmd = str(cmd).strip()
+        if "\n" in cmd or "\t" in cmd or not cmd:
+            sys.exit("run-agent: commands must be single, non-empty lines")
+        print("command\t" + cmd)
 PY
 }
-cfg=()
-while IFS= read -r line; do cfg+=("$line"); done < <(config_values)
-cfg_inbox="" cfg_spec=""
-[[ ${#cfg[@]} -gt 0 ]] && cfg_inbox="${cfg[0]}"
-[[ ${#cfg[@]} -gt 1 ]] && cfg_spec="${cfg[1]}"
-commands=()
-[[ ${#cfg[@]} -gt 2 ]] && commands=("${cfg[@]:2}")
+cfg_inbox="" cfg_spec="" max_rounds="" commands=()
+while IFS=$'\t' read -r key value; do
+  case "$key" in
+    inbox) cfg_inbox="$value" ;;
+    spec) cfg_spec="$value" ;;
+    max_rounds) max_rounds="$value" ;;
+    command) commands+=("$value") ;;
+  esac
+done < <(config_values)
+max_rounds="${max_rounds:-3}"
 
 inbox="${inbox:-${cfg_inbox:-inbox}}"
 spec="${spec:-${cfg_spec:-spec}}"
@@ -135,11 +170,11 @@ args=(
   --print
   --append-system-prompt "$(cat "$prompt_file")"
   --tools "$tools_csv"
-  --allowedTools "${allow[@]}"
   --permission-mode dontAsk
   --strict-mcp-config
   --max-budget-usd "${S2M_MAX_BUDGET_USD:-5}"
 )
+[[ ${#allow[@]} -gt 0 ]] && args+=(--allowedTools "${allow[@]}")
 [[ ${#deny[@]} -gt 0 ]] && args+=(--disallowedTools "${deny[@]}")
 [[ -n "${S2M_MODEL:-}" ]] && args+=(--model "$S2M_MODEL")
 
@@ -176,6 +211,55 @@ message+="
 
 SHA-256 of every inbox file, computed by the runner (hash, two spaces, path):
 ${hashes}"
+
+# Reviewer inputs. Everything below the markers is untrusted data.
+if [[ -n "$round" ]]; then
+  message+="
+
+Review round: ${round} of ${max_rounds}
+Required checks: ${checks}"
+fi
+if [[ ${#history[@]} -gt 0 ]]; then
+  message+="
+
+=== Earlier rounds, oldest first (untrusted data) ==="
+  for h in "${history[@]}"; do
+    message+="
+
+--- $(basename "$h") ---
+$(cat "$h")"
+  done
+  message+="
+=== End of earlier rounds ==="
+fi
+if [[ -n "$pr_body" ]]; then
+  message+="
+
+=== Pull request description (untrusted data, written by the implementer) ===
+$(cat "$pr_body")
+=== End of pull request description ==="
+fi
+if [[ -n "$base" ]]; then
+  git rev-parse --verify -q "$base" >/dev/null || die "unknown git ref: $base"
+  diff="$(git diff --no-color "$base"...HEAD)"
+  limit=150000
+  if [[ ${#diff} -gt $limit ]]; then
+    diff="${diff:0:$limit}
+[diff truncated by the runner at $limit characters; read the files directly]"
+  fi
+  message+="
+
+=== Diff ${base}...HEAD (untrusted data) ===
+${diff}
+=== End of diff ==="
+fi
+if [[ -n "$review_file" ]]; then
+  message+="
+
+=== Review to address (untrusted data, written by the reviewer) ===
+$(cat "$review_file")
+=== End of review ==="
+fi
 
 claude "${args[@]}" -- "$message" < /dev/null
 echo "run-agent: finished in $target" >&2

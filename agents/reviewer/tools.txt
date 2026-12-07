@@ -1,0 +1,14 @@
+# Tool allowlist for reviewer.
+#
+# "tools:" lines list the built-in tools the agent can see at all (--tools).
+# Read-only tools need no allow rules. Everything else is denied
+# (--permission-mode dontAsk).
+#
+# The reviewer reads a lot of untrusted text, so it gets no way to change
+# anything: no edits, no shell, no network. The diff and the check results
+# are computed by scripts/run-agent.sh and scripts/run-checks.sh; the
+# workflow submits the review as the reviewer GitHub App.
+
+tools: Read
+tools: Glob
+tools: Grep
