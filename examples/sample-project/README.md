@@ -11,7 +11,7 @@ community library that lends tools to people in a made-up town.
 ```
 sample-project/
 ├── inbox/        # raw documents, written the way people actually write
-└── expected.md   # what a correct spec-normalizer run should produce
+└── expected.md   # what correct agent runs should produce
 ```
 
 ## Running spec-normalizer
@@ -22,7 +22,11 @@ From the repository root:
 scripts/run-agent.sh spec-normalizer --sample
 ```
 
-The project is copied to a fresh temporary directory and the agent runs
+For later agents, use their name instead, for example
+`scripts/run-agent.sh issue-planner --sample`; the earlier agents run first
+on the same copy.
+
+The project is copied to a fresh temporary directory and the agents run
 there, so this directory never changes and every run starts clean. The
 script prints where the output went. Compare that `spec/` directory and the
 printed summary with [expected.md](expected.md).

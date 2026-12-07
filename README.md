@@ -28,6 +28,7 @@ Two ways to run an agent, kept apart on purpose:
 
   ```sh
   scripts/run-agent.sh spec-normalizer --sample
+  scripts/run-agent.sh issue-planner --sample   # runs spec-normalizer first
   ```
 
 - **Use your own specs.** Put your documents in the `inbox/` of *your own*

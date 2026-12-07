@@ -43,6 +43,10 @@ Roughly one requirement each (splitting further is fine):
       favor of the more recent and more specific meeting notes, either
       silently with both sources cited or as an assumption with a question.
       It must not become a blocker that holds loans.
+- [ ] Blockers sit only on requirements that depend on the answer as a
+      whole. In particular, the basic waiting list is not held by a deposit
+      question; any deposit rule for waiting-list reservations is its own
+      requirement.
 - [ ] Every question has a quote, a location, and options.
 - [ ] Assumptions and blockers point at question files that exist.
 
@@ -59,3 +63,65 @@ Roughly one requirement each (splitting further is fine):
 
 - [ ] "recieve" and "Tool Libary" are corrected silently and mentioned under
       **Nits fixed**, with no question filed.
+
+---
+
+# Expected result of an issue-planner run
+
+Run with `scripts/run-agent.sh issue-planner --sample` (spec-normalizer runs
+first on the same copy). Again a checklist, not a snapshot.
+
+## Structure
+
+- [ ] `spec/plan.yml` is valid YAML with unique `U-` keys.
+- [ ] Every `parent` and `depends_on` key exists, and there are no cycles.
+- [ ] Every active requirement is in a planned leaf unit or in `unplanned`
+      with a reason.
+- [ ] Every acceptance criterion in the plan cites a requirement of its unit.
+- [ ] All `issue` values are `null` (the workflow fills them in).
+
+## Content
+
+- [ ] Units are vertical slices (for example "reserve a tool" with its data,
+      logic and screen), not "all tables" / "all screens".
+- [ ] The technology stack is not given anywhere in the sample, so there is a
+      blocker question from issue-planner about it, and a foundation unit
+      that the first feature units depend on.
+- [ ] The proof-of-address check at the front desk is `unplanned`, or only
+      its software-supported part is planned.
+- [ ] Deposit work is planned even though it has open blockers; the summary
+      shows it as held by those questions.
+- [ ] Waiting-list units are not held by deposit questions.
+- [ ] Units that do not depend on each other have no `depends_on` link
+      between them, so several can run in parallel once the foundation is in.
+
+## Must not happen
+
+- [ ] No unit for delivery, late fees, a hidden admin account, or anything
+      else the spec does not ask for.
+- [ ] No requirement, decision, glossary or `sources.yml` file was changed
+      by issue-planner.
+
+---
+
+# Expected result of a feedback round trip
+
+After `scripts/run-agent.sh issue-planner --sample`, run both agents once
+more on the same temporary copy (the path is printed as "sample copied to"):
+
+```sh
+scripts/run-agent.sh spec-normalizer <copy>
+scripts/run-agent.sh issue-planner <copy>
+```
+
+- [ ] If the first issue-planner run filed feedback, every entry is now
+      `applied` or `declined`, each with a one-sentence `response`.
+- [ ] Applied `partial-blocker` entries produced a new requirement that
+      carries the blocker; the original keeps its ID and no longer lists it
+      in `open_blockers`. The two link each other in `related`.
+- [ ] No acceptance criterion was added, dropped or changed in meaning by
+      the split.
+- [ ] The second issue-planner run kept every existing unit key, added units
+      for the new requirements, and did not repeat `open` or `declined`
+      feedback.
+- [ ] spec-normalizer did not reprocess unchanged inbox files.

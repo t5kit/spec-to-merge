@@ -7,7 +7,8 @@
 # {inbox} and {spec} are replaced with the configured paths by
 # scripts/run-agent.sh.
 #
-# No network, no GitHub access, no general shell. The workflow that runs this
+# No shell, no network, no GitHub access. Inbox hashes are computed by
+# scripts/run-agent.sh and passed in the run message. The workflow that runs this
 # agent opens the PR and posts questions itself.
 
 tools: Read
@@ -15,11 +16,7 @@ tools: Glob
 tools: Grep
 tools: Edit
 tools: Write
-tools: Bash
 
 allow: Read({inbox}/**)
 allow: Read({spec}/**)
 allow: Edit({spec}/**)
-allow: Bash(sha256sum:*)
-allow: Bash(shasum -a 256:*)
-allow: Bash(ls:*)

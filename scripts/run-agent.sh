@@ -6,8 +6,9 @@
 #   scripts/run-agent.sh <agent> <target-dir> [inbox-path] [spec-path]
 #
 #   agent        directory name under agents/ (e.g. spec-normalizer)
-#   --sample     copy examples/sample-project to a fresh temporary directory
-#                and run there; this repository is left untouched
+#   --sample     run on a fresh temporary copy of examples/sample-project,
+#                preceded by the earlier pipeline agents (see run-sample.sh);
+#                this repository is left untouched
 #   target-dir   your own project repository (must be outside spec-to-merge)
 #   inbox-path   relative to target-dir, default "inbox"
 #   spec-path    relative to target-dir, default "spec"
@@ -40,11 +41,7 @@ done
 
 if [[ "$target" == "--sample" ]]; then
   [[ $# -eq 2 ]] || die "--sample takes no inbox or spec path"
-  tmp_base="${TMPDIR:-/tmp}"
-  target="$(mktemp -d "${tmp_base%/}/s2m-sample.XXXXXX")"
-  cp -R "$root/examples/sample-project/." "$target/"
-  rm -rf "$target/spec"
-  echo "run-agent: sample copied to $target" >&2
+  exec "$root/scripts/run-sample.sh" "$agent"
 else
   [[ -d "$target" ]] || die "no such directory: $target"
   target="$(cd "$target" && pwd -P)"
@@ -85,5 +82,21 @@ args=(
 [[ -n "${S2M_MODEL:-}" ]] && args+=(--model "$S2M_MODEL")
 
 cd "$target"
-claude "${args[@]}" -- "Run now. Inbox path: ${inbox}/. Spec path: ${spec}/."
+
+# Hash inbox files here, deterministically, so agents need no shell.
+if command -v sha256sum >/dev/null; then hash_cmd=(sha256sum)
+else hash_cmd=(shasum -a 256); fi
+hashes="(inbox directory not found)"
+if [[ -d "$inbox" ]]; then
+  hashes="$(find "$inbox" -type f ! -name '.*' -print0 | LC_ALL=C sort -z \
+    | xargs -0 "${hash_cmd[@]}" 2>/dev/null || true)"
+  [[ -n "$hashes" ]] || hashes="(inbox is empty)"
+fi
+
+message="Run now. Inbox path: ${inbox}/. Spec path: ${spec}/.
+
+SHA-256 of every inbox file, computed by the runner (hash, two spaces, path):
+${hashes}"
+
+claude "${args[@]}" -- "$message" < /dev/null
 echo "run-agent: output written to $target/$spec" >&2
