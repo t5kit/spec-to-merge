@@ -43,6 +43,10 @@ Roughly one requirement each (splitting further is fine):
       favor of the more recent and more specific meeting notes, either
       silently with both sources cited or as an assumption with a question.
       It must not become a blocker that holds loans.
+- [ ] Blockers sit only on requirements that depend on the answer as a
+      whole. In particular, the basic waiting list is not held by a deposit
+      question; any deposit rule for waiting-list reservations is its own
+      requirement.
 - [ ] Every question has a quote, a location, and options.
 - [ ] Assumptions and blockers point at question files that exist.
 
@@ -87,6 +91,7 @@ first on the same copy). Again a checklist, not a snapshot.
       its software-supported part is planned.
 - [ ] Deposit work is planned even though it has open blockers; the summary
       shows it as held by those questions.
+- [ ] Waiting-list units are not held by deposit questions.
 - [ ] Units that do not depend on each other have no `depends_on` link
       between them, so several can run in parallel once the foundation is in.
 

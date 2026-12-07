@@ -315,6 +315,11 @@ Every doubt is classified by the agent that finds it:
 | **assumption** | A reasonable default exists and is cheap to change later | Default recorded in the requirement with its reason. Question filed. Work continues. |
 | **nit** | Wording, formatting, obvious typos | Agent decides, logs it. No question. |
 
+A blocker always holds the whole requirement it is attached to, and every
+issue that implements that requirement. To keep unrelated work moving,
+spec-normalizer splits a requirement whenever a blocker affects only part of
+it, so each blocker sits on a requirement that truly depends on the answer.
+
 The prompts must make the boundary explicit: an assumption is only allowed
 where a later change would be cheap. Anything touching data models, public
 APIs, security or external contracts is a blocker by default.
