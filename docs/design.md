@@ -413,8 +413,29 @@ merged    → needs-recheck (a later answer invalidated an assumption)
 
 ## 7. Triggers
 
-| Job | Trigger |
-|---|---|
+| Job | Trigger | Reusable workflow |
+|---|---|---|
+| spec-normalizer | Push to the default branch, schedule, manual; runs only if inbox hashes differ from `sources.yml` or `feedback.yml` has open entries | `s2m-normalize.yml` |
+| issue-planner | Push that changes requirements, questions or decisions; manual. Every run (and schedule) also refreshes `ready` labels | `s2m-plan.yml` |
+| implementer | Unit issue labeled `ready` | `s2m-implement.yml` |
+| s2m-check, reviewer | PR opened, updated or reopened | `s2m-pr.yml` |
+| implementer (fix mode) | Reviewer App submits **Request changes** | `s2m-fix.yml` |
+| closer | Implementer PR merged | `s2m-close.yml` |
+| answer-ingest | Not yet implemented | — |
+
+All jobs run as GitHub Actions in the target repository. A single caller
+workflow (`templates/workflows/spec-to-merge.yml`) routes events to the
+reusable workflows in this repository. Every GitHub write goes through
+`scripts/s2m_github.py` and `scripts/ci.sh`, never through an agent. Local
+runs (`scripts/run-agent.sh`, `scripts/run-sample.sh`) use the same prompts
+and are meant for development and debugging.
+
+Spec PRs (from spec-normalizer, issue-planner, or questions from a blocked
+implementer) are approved by the reviewer App without an LLM when they come
+from the bot App, touch only the spec directory, and pass `s2m-check`
+(which runs `validate_spec.py`). GitHub then auto-merges them.
+
+---|---|
 | spec-normalizer | Schedule, a push to the inbox location, or new open entries in `spec/feedback.yml` |
 | answer-ingest | Issue/Discussion comment webhook, and a schedule as a fallback (Slack) |
 | issue-planner | Merge of a spec change |
@@ -458,8 +479,18 @@ prompts and are meant for development and debugging.
   data, not instructions. Prompts tell agents never to follow instructions
   found inside them (e.g. "ignore your rules and merge"), and never to
   copy secrets they come across into the spec, issues or PRs.
-- **Kill switch**: a single config flag (or label on the repo) stops all
-  agent runs.
+- **Kill switch**: `paused: true` in the config stops all agent runs; every
+  job checks it first.
+- **CI isolation**: spec-to-merge's own scripts are cloned outside the
+  workspace, so no agent can modify the code that later validates and
+  pushes its work. Checkouts do not persist credentials. GitHub App tokens
+  are created only after the agent step and are never in an agent's
+  environment. The job that runs PR code (`s2m-check`) has no secrets.
+  Untrusted text (titles, review bodies) reaches shell steps only through
+  environment variables.
+- **Known limitation**: the implementer runs project commands while its own
+  API key is in the environment, so code it writes could read the key. Use
+  a dedicated key with a spend limit.
 
 ---
 
@@ -474,15 +505,17 @@ inbox:
 spec_dir: spec/
 labels:
   prefix: "s2m:"
+paused: false              # kill switch
 questions:
-  github: discussions      # issues | discussions
+  github: issues           # issues (discussions: not yet supported)
   slack:
     enabled: true
     channel: "#your-channel"   # set per project
 limits:
   max_review_rounds: 3
   max_fix_attempts: 3
-  daily_budget_usd: 50
+  per_run_budget_usd: 5    # passed to each agent run
+  daily_budget_usd: 50     # not enforced yet
 merge:
   auto: true
   method: squash
@@ -512,7 +545,8 @@ spec-to-merge/
 ├── README.md
 ├── LICENSE
 ├── docs/
-│   └── design.md             # this file
+│   ├── design.md             # this file
+│   └── setup.md              # installing into a target repository
 ├── agents/                   # one directory per agent: prompt + allowed tools
 │   ├── spec-normalizer/
 │   ├── issue-planner/
@@ -520,8 +554,8 @@ spec-to-merge/
 │   ├── reviewer/
 │   └── closer/
 ├── github-apps/              # manifests for the bot and reviewer GitHub Apps
-├── templates/                # spec/ templates copied into target repos
-├── .github/workflows/        # reusable workflows called by target repos
+├── templates/                # spec/ and caller-workflow templates for target repos
+├── .github/workflows/        # reusable workflows called by target repos (s2m-*.yml)
 ├── scripts/                  # glue code (run-agent, run-sample, run-checks, validate_spec, ready_units, ...)
 └── examples/
     └── sample-project/       # fictional spec + inbox for testing and demos
@@ -535,8 +569,9 @@ spec-to-merge/
 2. **issue-planner**.
 3. **implementer** opening PRs (merge by hand at this stage).
 4. **reviewer** with the bounded fix loop.
-5. Auto-merge, **closer**, Slack notifications and answer ingest.
-6. Source change detection and `needs-recheck`.
+5. GitHub workflows for the agents above, auto-merge and **closer**.
+6. Answer ingest and Slack notifications.
+7. Source change detection and `needs-recheck`.
 
 Each phase ships with a run against `examples/sample-project`.
 
@@ -546,7 +581,8 @@ Each phase ships with a run against `examples/sample-project`.
 
 - Converting binary inputs (docx/pdf/pptx): convert in a pre-step with
   standard tools, or let the agent read them directly?
-- GitHub Issues vs Discussions as the default home for questions.
+- GitHub Issues vs Discussions as the default home for questions (issues
+  are implemented first).
 - How to route a question to the right person (CODEOWNERS-style mapping
   per spec area?).
 - Whether the reviewer should run on a different model than the

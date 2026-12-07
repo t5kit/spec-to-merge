@@ -1,0 +1,147 @@
+# implementer fix mode: the reviewer App requested changes on an
+# implementer PR → push a fix to the same branch (which triggers review).
+name: s2m-fix
+
+on:
+  workflow_call:
+    inputs:
+      tools-repository:
+        type: string
+        default: t5kit/spec-to-merge
+      tools-ref:
+        type: string
+        default: main
+      reviewer-app-slug:
+        description: Slug of the reviewer GitHub App (its user is "<slug>[bot]")
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: s2m-pr-fix-${{ github.repository }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    if: >-
+      github.event.review.state == 'changes_requested' &&
+      github.event.review.user.login == format('{0}[bot]', inputs.reviewer-app-slug) &&
+      startsWith(github.event.pull_request.head.ref, 's2m/unit-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch spec-to-merge tools
+        env:
+          REPO: ${{ inputs.tools-repository }}
+          REF: ${{ inputs.tools-ref }}
+        run: git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$RUNNER_TEMP/s2m"
+
+      - name: Set up
+        id: cfg
+        run: '"$RUNNER_TEMP/s2m/scripts/ci.sh" setup'
+
+      - name: Gather inputs
+        id: inputs
+        if: steps.cfg.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REVIEW: ${{ github.event.review.body }}
+        run: |
+          printf '%s\n' "$REVIEW" > "$RUNNER_TEMP/review.md"
+          gh pr view "$PR" --json body -q .body > "$RUNNER_TEMP/pr-body.md"
+          unit="$(sed -n 's/.*s2m:result=[a-z]* unit=\(U-[0-9]*\).*/\1/p' "$RUNNER_TEMP/pr-body.md" | head -1)"
+          issue="$(sed -n 's/^Refs #\([0-9]*\).*/\1/p' "$RUNNER_TEMP/pr-body.md" | head -1)"
+          attempts="$(gh pr view "$PR" --json comments -q '[.comments[] | select(.body | contains("s2m:agent=implementer"))] | length')"
+          { echo "unit=$unit"; echo "issue=$issue"; echo "attempts=$attempts"; } >> "$GITHUB_OUTPUT"
+
+      - name: Bot token
+        id: bot
+        if: steps.cfg.outputs.run == 'true'
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.S2M_BOT_APP_ID }}
+          private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
+
+      - name: Stop at the fix limit
+        id: limit
+        if: steps.cfg.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ISSUE: ${{ steps.inputs.outputs.issue }}
+          P: ${{ steps.cfg.outputs.prefix }}
+        run: |
+          if [ "${{ steps.inputs.outputs.attempts }}" -ge "${{ steps.cfg.outputs.max_fix }}" ]; then
+            gh pr edit "$PR" --add-label "${P}needs-human"
+            [ -n "$ISSUE" ] && gh issue edit "$ISSUE" --add-label "${P}needs-human"
+            echo "over=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run implementer in fix mode
+        id: run
+        if: steps.cfg.outputs.run == 'true' && steps.limit.outputs.over != 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          S2M_MAX_BUDGET_USD: ${{ steps.cfg.outputs.budget }}
+        run: |
+          issue_args=()
+          [ -n "${{ steps.inputs.outputs.issue }}" ] && issue_args=(--issue "${{ steps.inputs.outputs.issue }}")
+          "$RUNNER_TEMP/s2m/scripts/run-agent.sh" implementer . \
+            --unit "${{ steps.inputs.outputs.unit }}" ${issue_args[@]+"${issue_args[@]}"} \
+            --review-file "$RUNNER_TEMP/review.md" > "$RUNNER_TEMP/summary.md" || true
+          cat "$RUNNER_TEMP/summary.md"
+          result="$(sed -n 's/.*s2m:result=\([a-z]*\).*/\1/p' "$RUNNER_TEMP/summary.md" | head -1)"
+          echo "result=${result:-failed}" >> "$GITHUB_OUTPUT"
+
+      - name: Fresh bot token
+        id: bot2
+        if: steps.run.outputs.result != ''
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.S2M_BOT_APP_ID }}
+          private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
+
+      - name: Push the fix
+        if: steps.run.outputs.result == 'implemented'
+        env:
+          GH_TOKEN: ${{ steps.bot2.outputs.token }}
+          APP_SLUG: ${{ steps.bot2.outputs.app-slug }}
+          S2M_AGENT: implementer
+          PR: ${{ github.event.pull_request.number }}
+          ISSUE: ${{ steps.inputs.outputs.issue }}
+          P: ${{ steps.cfg.outputs.prefix }}
+        run: |
+          s2m="$RUNNER_TEMP/s2m/scripts"
+          "$s2m/ci.sh" guard code
+          python3 "$s2m/validate_spec.py" "${{ steps.cfg.outputs.spec }}"
+          python3 "$s2m/s2m_github.py" post-questions "${{ steps.cfg.outputs.spec }}"
+          if [ -n "$ISSUE" ]; then
+            grep -q "^Refs #$ISSUE" "$RUNNER_TEMP/summary.md" || printf '\nRefs #%s\n' "$ISSUE" >> "$RUNNER_TEMP/summary.md"
+          fi
+          "$s2m/ci.sh" push-current "🛠️ Address review on #$PR"
+          gh pr comment "$PR" --body-file "$RUNNER_TEMP/summary.md"
+          gh pr edit "$PR" --body-file "$RUNNER_TEMP/summary.md" --remove-label "${P}changes-requested"
+
+      - name: Hand over to a human
+        if: steps.run.outputs.result == 'blocked' || steps.run.outputs.result == 'failed'
+        env:
+          GH_TOKEN: ${{ steps.bot2.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ISSUE: ${{ steps.inputs.outputs.issue }}
+          P: ${{ steps.cfg.outputs.prefix }}
+        run: |
+          gh pr edit "$PR" --add-label "${P}needs-human"
+          gh pr comment "$PR" --body-file "$RUNNER_TEMP/summary.md"
+          [ -n "$ISSUE" ] && gh issue edit "$ISSUE" --add-label "${P}needs-human"
+          true
