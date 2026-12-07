@@ -83,8 +83,11 @@ of allowed tools, and a single responsibility.
 - Classifies every doubt it finds (see §5) and files questions.
 - Records, for every requirement, which source document and which part of
   it the requirement came from, plus the source file's content hash.
-- Opens a PR against the target repo with the spec changes and **merges it
-  automatically** when its checks pass. A summary is posted to Slack
+- The agent itself only reads the inbox and writes under `spec/`. A
+  deterministic workflow step then posts new questions to GitHub (filling in
+  each question file's `github` link) and opens a PR against the target repo
+  with the spec changes, using the agent's final summary as the PR body. The
+  PR is **merged automatically** when its checks pass. A summary is posted to Slack
   (requirements added/changed, assumptions made, open blockers).
 
 ### 3.2 issue-planner (B → Issues)
@@ -245,7 +248,7 @@ class: assumption          # blocker | assumption | nit
 status: answered           # open | answered | withdrawn
 asked_by: spec-normalizer
 affects: [REQ-001]
-github: <link to the issue/discussion comment>
+github: <link to the issue/discussion comment>   # "" until posted
 ---
 
 ## Question
