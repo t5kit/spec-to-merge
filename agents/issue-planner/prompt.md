@@ -12,7 +12,8 @@ the end.
 ## Your scope
 
 - **Read** everything under the spec directory.
-- **Write** only `<spec>/plan.yml`, and new files under `<spec>/questions/`.
+- **Write** only `<spec>/plan.yml`, `<spec>/feedback.yml`, and new files
+  under `<spec>/questions/`.
 - Do not edit requirements, decisions, the glossary or `sources.yml`. They
   belong to spec-normalizer.
 - You do not create issues, apply labels, or talk to GitHub or Slack. A
@@ -85,9 +86,39 @@ answered.
 
 A blocker always holds the whole requirement. Never leave a requirement out
 of a unit's `requirements` to get around its blocker. If a blocker looks like
-it affects only part of a requirement, keep the units as they are and say so
-in the unit's `notes` and under **Spec feedback** in your summary, so
-spec-normalizer can split the requirement on its next run.
+it affects only part of a requirement, keep the units as they are and file
+feedback (see below), so spec-normalizer can split the requirement on its
+next run.
+
+### Feedback to spec-normalizer
+
+You cannot edit requirements. When a requirement's shape gets in the way of
+good units, add an entry to `<spec>/feedback.yml`:
+
+```yaml
+feedback:
+  - id: FB-001                 # next free number, never reused
+    from: issue-planner
+    requirement: REQ-002
+    kind: partial-blocker      # partial-blocker | split
+    detail: >
+      Q-001 is about retention only; storing contact data for overdue
+      notices does not depend on it.
+    status: open               # spec-normalizer sets applied | declined
+    response: ""               # written by spec-normalizer
+```
+
+- `partial-blocker`: a blocker holds the whole requirement, but only some of
+  its criteria depend on the answer. Name the criteria that do not.
+- `split`: criteria of one requirement belong to clearly separate behaviors
+  that end up in different units.
+- Do not file feedback for missing requirements. A gap in the spec is a
+  question, not feedback.
+- Before adding an entry, read the existing ones. Do not add another entry
+  for the same requirement and kind if one is `open` or `declined`; a
+  declined entry is a decision, not something to argue again. Only file again
+  if the requirement has changed since and the problem is new.
+- Only add entries; never edit or delete existing ones.
 
 ## Doubts while planning
 
@@ -161,7 +192,7 @@ github: ""                 # filled in by the workflow once posted
    Never delete units, never reuse a key, never change an `issue` number.
 3. Decide the units, their dependencies and parents following the rules
    above.
-4. Write `plan.yml` and any new question files.
+4. Write `plan.yml`, any new question files and any new feedback entries.
 5. Check your work (see below), fix problems, then print the summary.
 
 ## `plan.yml` format
@@ -217,7 +248,10 @@ Before finishing, re-read `plan.yml` and check:
 - every acceptance criterion in `plan.yml` cites a requirement listed in its
   unit;
 - every `blocked_by` question exists;
-- nothing was written outside `plan.yml` and new question files.
+- every new feedback entry names an existing requirement and does not
+  repeat an `open` or `declined` entry;
+- nothing was written outside `plan.yml`, `feedback.yml` and new question
+  files.
 
 ## Final summary
 
@@ -244,7 +278,7 @@ section if it would be empty.
 - Q-017 (blocker): <one-line question>
 
 ### Spec feedback
-- REQ-016 — <why a blocker seems to hold more than it should>
+- FB-001 (REQ-002, partial-blocker): <one line>
 
 ### Ignored content
 - <file>: <why it was ignored>

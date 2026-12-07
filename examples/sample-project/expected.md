@@ -101,3 +101,27 @@ first on the same copy). Again a checklist, not a snapshot.
       else the spec does not ask for.
 - [ ] No requirement, decision, glossary or `sources.yml` file was changed
       by issue-planner.
+
+---
+
+# Expected result of a feedback round trip
+
+After `scripts/run-agent.sh issue-planner --sample`, run both agents once
+more on the same temporary copy (the path is printed as "sample copied to"):
+
+```sh
+scripts/run-agent.sh spec-normalizer <copy>
+scripts/run-agent.sh issue-planner <copy>
+```
+
+- [ ] If the first issue-planner run filed feedback, every entry is now
+      `applied` or `declined`, each with a one-sentence `response`.
+- [ ] Applied `partial-blocker` entries produced a new requirement that
+      carries the blocker; the original keeps its ID and no longer lists it
+      in `open_blockers`. The two link each other in `related`.
+- [ ] No acceptance criterion was added, dropped or changed in meaning by
+      the split.
+- [ ] The second issue-planner run kept every existing unit key, added units
+      for the new requirements, and did not repeat `open` or `declined`
+      feedback.
+- [ ] spec-normalizer did not reprocess unchanged inbox files.

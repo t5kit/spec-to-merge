@@ -82,7 +82,8 @@ of allowed tools, and a single responsibility.
 - Converts them into the normalized spec format (B, see §4).
 - Classifies every doubt it finds (see §5) and files questions.
 - Records, for every requirement, which source document and which part of
-  it the requirement came from, plus the source file's content hash.
+  it the requirement came from, plus the source file's content hash. The
+  runner computes the hashes and passes them in, so the agent needs no shell.
 - The agent itself only reads the inbox and writes under `spec/`. A
   deterministic workflow step then posts new questions to GitHub (filling in
   each question file's `github` link) and opens a PR against the target repo
@@ -219,7 +220,8 @@ spec/
 ├── questions/             # one file per question, with its answer
 │   └── Q-001.md
 ├── sources.yml            # inbox file → hash → requirements derived from it
-└── plan.yml               # units of work → requirements → GitHub issues
+├── plan.yml               # units of work → requirements → GitHub issues
+└── feedback.yml           # requests from later agents to reshape requirements
 ```
 
 ### Requirement file
@@ -303,6 +305,30 @@ unplanned:                     # active requirements with no unit, and why
 Every acceptance criterion of every active requirement is covered by exactly
 one leaf unit, or the requirement is listed under `unplanned`.
 
+### Feedback file
+
+Only spec-normalizer edits requirements. When a later agent finds a
+requirement shaped in a way that hurts its work, it adds an entry here, and
+spec-normalizer applies or declines it on its next run.
+
+```yaml
+feedback:
+  - id: FB-001                 # stable, never reused
+    from: issue-planner
+    requirement: REQ-002
+    kind: partial-blocker      # partial-blocker | split
+    detail: >
+      Q-001 is about retention only; storing contact data does not depend on it.
+    status: open               # open | applied | declined
+    response: ""               # written by spec-normalizer
+```
+
+Applying feedback only rearranges existing criteria (splitting a
+requirement); it never changes what gets built. A declined entry is final
+for that requirement and kind until the requirement changes, so the two
+agents cannot argue in a loop. spec-normalizer also runs when there is open
+feedback, not only when the inbox changes.
+
 ---
 
 ## 5. Handling ambiguity without approval gates
@@ -319,6 +345,8 @@ A blocker always holds the whole requirement it is attached to, and every
 issue that implements that requirement. To keep unrelated work moving,
 spec-normalizer splits a requirement whenever a blocker affects only part of
 it, so each blocker sits on a requirement that truly depends on the answer.
+When issue-planner still finds one that is too broad, it files a
+`partial-blocker` entry in `spec/feedback.yml` (§4).
 
 The prompts must make the boundary explicit: an assumption is only allowed
 where a later change would be cheap. Anything touching data models, public
@@ -368,7 +396,7 @@ merged    → needs-recheck (a later answer invalidated an assumption)
 
 | Job | Trigger |
 |---|---|
-| spec-normalizer | Schedule, and/or a push to the inbox location |
+| spec-normalizer | Schedule, a push to the inbox location, or new open entries in `spec/feedback.yml` |
 | answer-ingest | Issue/Discussion comment webhook, and a schedule as a fallback (Slack) |
 | issue-planner | Merge of a spec change |
 | implementer | Issue labeled `ready`; review with changes requested |

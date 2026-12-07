@@ -18,4 +18,5 @@ tools: Write
 
 allow: Read({spec}/**)
 allow: Edit({spec}/plan.yml)
+allow: Edit({spec}/feedback.yml)
 allow: Edit({spec}/questions/**)

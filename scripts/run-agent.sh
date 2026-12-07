@@ -82,5 +82,21 @@ args=(
 [[ -n "${S2M_MODEL:-}" ]] && args+=(--model "$S2M_MODEL")
 
 cd "$target"
-claude "${args[@]}" -- "Run now. Inbox path: ${inbox}/. Spec path: ${spec}/."
+
+# Hash inbox files here, deterministically, so agents need no shell.
+if command -v sha256sum >/dev/null; then hash_cmd=(sha256sum)
+else hash_cmd=(shasum -a 256); fi
+hashes="(inbox directory not found)"
+if [[ -d "$inbox" ]]; then
+  hashes="$(find "$inbox" -type f ! -name '.*' -print0 | LC_ALL=C sort -z \
+    | xargs -0 "${hash_cmd[@]}" 2>/dev/null || true)"
+  [[ -n "$hashes" ]] || hashes="(inbox is empty)"
+fi
+
+message="Run now. Inbox path: ${inbox}/. Spec path: ${spec}/.
+
+SHA-256 of every inbox file, computed by the runner (hash, two spaces, path):
+${hashes}"
+
+claude "${args[@]}" -- "$message" < /dev/null
 echo "run-agent: output written to $target/$spec" >&2
