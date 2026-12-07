@@ -12,8 +12,10 @@ Implements one unit from `spec/plan.yml`, tests first, as described in
 
 - Reads the unit, its requirements, answers and the existing code; writes
   tests for every acceptance criterion, then the implementation.
-- Runs only the commands listed under `commands` in the target repository's
-  `.spec-to-merge.yml`. No git, no other shell.
+- Runs only the commands listed under `commands.setup` and `commands.check`
+  in the target repository's `.spec-to-merge.yml`. No git, no other shell.
+- In fix mode (`--review-file`), resolves the reviewer's required changes
+  and answers each one under **Review response**.
 - May not edit `spec/` (except new question files and feedback entries),
   `.github/` or the config file.
 - Prints a summary used as the PR body. Its hidden `s2m:result` line is

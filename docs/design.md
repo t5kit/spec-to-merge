@@ -129,8 +129,8 @@ of allowed tools, and a single responsibility.
   deterministic workflow step commits (with the `S2M-Agent` trailer), pushes
   a branch and opens the PR for `implemented`, discards the changes and sets
   `needs-answer` for `blocked`, and sets `needs-human` for `failed`.
-- It can run only the commands listed under `commands` in the target
-  repository's config (§10), plus file edits outside `spec/`, `.github/`
+- It can run only the commands listed under `commands.setup` and
+  `commands.check` in the target repository's config (§10), plus file edits outside `spec/`, `.github/`
   and the config file. New question files and feedback entries are the only
   writes it may make under `spec/`.
 
@@ -145,6 +145,16 @@ of allowed tools, and a single responsibility.
 - Never approves while required CI checks fail.
 - Round limit: after `max_review_rounds` (default 3) without approval, the
   PR gets `needs-human` and the loop stops.
+- The agent has read-only tools only: no edits, no shell. The workflow
+  passes in the diff against the PR base, the PR description, the round,
+  and the result of the required checks (`scripts/run-checks.sh`, which runs
+  `commands.setup` then `commands.check`). The reviewer never runs PR code.
+- Its final message is the review body; a hidden
+  `<!-- s2m:verdict=approve|request-changes ... -->` line carries the
+  verdict. The workflow submits **Approve** only if the verdict is
+  `approve` **and** the checks passed, whatever the text says; otherwise it
+  submits **Request changes** and runs the implementer in fix mode with the
+  review, until the round limit.
 
 ### 3.5 closer
 
@@ -477,13 +487,16 @@ merge:
   auto: true
   method: squash
 commands:                  # the only commands implementer may run, exactly
-  - npm ci                 # as listed (arguments may be appended)
-  - npm test
+  setup:                   # as listed (arguments may be appended)
+    - npm ci
+  check:                   # also the required check (scripts/run-checks.sh)
+    - npm test
 ```
 
 `commands` is the implementer's whole shell. Keep it to setup, build, test
 and lint commands for the project; anything listed can be run with any
-extra arguments.
+extra arguments. `check` commands define what "checks passed" means for the
+reviewer and for branch protection.
 
 Secrets (Anthropic API key, Slack token, and the ID and private key of
 each of the two GitHub Apps) are read
@@ -509,7 +522,7 @@ spec-to-merge/
 ├── github-apps/              # manifests for the bot and reviewer GitHub Apps
 ├── templates/                # spec/ templates copied into target repos
 ├── .github/workflows/        # reusable workflows called by target repos
-├── scripts/                  # glue code (run-agent, run-sample, ready_units, label sync, Slack notify, ingest)
+├── scripts/                  # glue code (run-agent, run-sample, run-checks, validate_spec, ready_units, ...)
 └── examples/
     └── sample-project/       # fictional spec + inbox for testing and demos
 ```
