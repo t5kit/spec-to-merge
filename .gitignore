@@ -1,0 +1,22 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS / editor
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Node / Python
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+
+# Local runs
+.claude/settings.local.json
+tmp/
