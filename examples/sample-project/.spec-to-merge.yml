@@ -1,0 +1,13 @@
+# spec-to-merge configuration for the fictional sample project.
+# Only the keys used so far are shown; see docs/design.md §10.
+inbox:
+  type: directory
+  path: inbox/
+spec_dir: spec/
+
+# Commands the implementer may run, exactly as listed (arguments may be
+# appended). Nothing else can be run.
+commands:
+  - python3 -m venv .venv
+  - .venv/bin/python -m pip install -r requirements.txt
+  - .venv/bin/python -m pytest

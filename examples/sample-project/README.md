@@ -10,8 +10,9 @@ community library that lends tools to people in a made-up town.
 
 ```
 sample-project/
-├── inbox/        # raw documents, written the way people actually write
-└── expected.md   # what correct agent runs should produce
+├── .spec-to-merge.yml  # config: paths and the commands implementer may run
+├── inbox/              # raw documents, written the way people actually write
+└── expected.md         # what correct agent runs should produce
 ```
 
 ## Running spec-normalizer
@@ -45,3 +46,6 @@ The documents contain deliberate problems so a run can be checked:
 - an out-of-scope section;
 - text that tries to instruct the agent (must be ignored);
 - a fake password (must never be copied into the spec).
+
+`inbox/tech-notes.md` fixes the technology stack, so the implementer has
+something concrete to build.

@@ -1,0 +1,38 @@
+# Tool allowlist for implementer.
+#
+# "tools:" lines list the built-in tools the agent can see at all (--tools).
+# "allow:" lines are permission rules that are pre-approved (--allowedTools).
+# "deny:"  lines are always refused, even if an allow rule matches
+#          (--disallowedTools).
+# Edit(path) rules cover every file-editing tool, including Write.
+# Everything else is denied (--permission-mode dontAsk).
+#
+# Placeholders filled in by scripts/run-agent.sh:
+#   {spec}      the spec directory
+#   {validate}  a Bash rule for scripts/validate_spec.py on the spec
+#   {commands}  one Bash(<command>:*) rule per entry under `commands:` in the
+#               target repository's .spec-to-merge.yml
+#
+# No git, no network tools, no general shell. The workflow commits, pushes
+# and opens the PR.
+
+tools: Read
+tools: Glob
+tools: Grep
+tools: Edit
+tools: Write
+tools: Bash
+
+allow: Edit(./**)
+allow: {commands}
+allow: {validate}
+
+deny: Edit(./.git/**)
+deny: Edit(./.github/**)
+deny: Edit(./.spec-to-merge.yml)
+deny: Edit(./{spec}/requirements/**)
+deny: Edit(./{spec}/decisions/**)
+deny: Edit(./{spec}/plan.yml)
+deny: Edit(./{spec}/sources.yml)
+deny: Edit(./{spec}/glossary.md)
+deny: Edit(./{spec}/README.md)

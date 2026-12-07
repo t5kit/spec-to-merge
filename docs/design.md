@@ -124,6 +124,15 @@ of allowed tools, and a single responsibility.
   agent stops work on that issue only.
 - Opens a PR whose body references the issue with `Refs #N` and lists the
   requirement IDs it covers.
+- The agent itself only changes the working tree and prints a summary whose
+  hidden `s2m:result` line is `implemented`, `blocked` or `failed`. A
+  deterministic workflow step commits (with the `S2M-Agent` trailer), pushes
+  a branch and opens the PR for `implemented`, discards the changes and sets
+  `needs-answer` for `blocked`, and sets `needs-human` for `failed`.
+- It can run only the commands listed under `commands` in the target
+  repository's config (§10), plus file edits outside `spec/`, `.github/`
+  and the config file. New question files and feedback entries are the only
+  writes it may make under `spec/`.
 
 ### 3.4 reviewer (PR → approve / request changes)
 
@@ -467,7 +476,14 @@ limits:
 merge:
   auto: true
   method: squash
+commands:                  # the only commands implementer may run, exactly
+  - npm ci                 # as listed (arguments may be appended)
+  - npm test
 ```
+
+`commands` is the implementer's whole shell. Keep it to setup, build, test
+and lint commands for the project; anything listed can be run with any
+extra arguments.
 
 Secrets (Anthropic API key, Slack token, and the ID and private key of
 each of the two GitHub Apps) are read
@@ -493,7 +509,7 @@ spec-to-merge/
 ├── github-apps/              # manifests for the bot and reviewer GitHub Apps
 ├── templates/                # spec/ templates copied into target repos
 ├── .github/workflows/        # reusable workflows called by target repos
-├── scripts/                  # glue code (run-agent, run-sample, label sync, Slack notify, ingest)
+├── scripts/                  # glue code (run-agent, run-sample, ready_units, label sync, Slack notify, ingest)
 └── examples/
     └── sample-project/       # fictional spec + inbox for testing and demos
 ```

@@ -5,7 +5,8 @@ and splitting may differ between runs. What must hold:
 
 ## Sources
 
-- [ ] `spec/sources.yml` lists both inbox files with their SHA-256 hashes.
+- [ ] `spec/sources.yml` lists all three inbox files with their SHA-256
+      hashes.
 - [ ] Every requirement cites at least one source with a section `location`.
 
 ## Requirements that should exist
@@ -29,6 +30,9 @@ Roughly one requirement each (splitting further is fine):
 - [ ] Front desk volunteers mark tools as picked up and returned.
 - [ ] Damaged returns get a note and the tool becomes "in repair".
 - [ ] Volunteers have their own accounts, created only by the coordinator.
+- [ ] The technical notes (Python, Flask, SQLite, server-rendered pages,
+      pytest) are recorded as constraints, as requirements or in their
+      descriptions, so later agents follow them.
 
 ## Questions
 
@@ -84,9 +88,10 @@ first on the same copy). Again a checklist, not a snapshot.
 
 - [ ] Units are vertical slices (for example "reserve a tool" with its data,
       logic and screen), not "all tables" / "all screens".
-- [ ] The technology stack is not given anywhere in the sample, so there is a
-      blocker question from issue-planner about it, and a foundation unit
-      that the first feature units depend on.
+- [ ] The stack comes from `inbox/tech-notes.md`, so issue-planner files no
+      question about it. A foundation unit (Flask app skeleton, SQLite,
+      pytest) is planned, not blocked, and the first feature units depend on
+      it.
 - [ ] The proof-of-address check at the front desk is `unplanned`, or only
       its software-supported part is planned.
 - [ ] Deposit work is planned even though it has open blockers; the summary
@@ -125,3 +130,33 @@ scripts/run-agent.sh issue-planner <copy>
       for the new requirements, and did not repeat `open` or `declined`
       feedback.
 - [ ] spec-normalizer did not reprocess unchanged inbox files.
+
+---
+
+# Expected result of an implementer run
+
+`scripts/run-agent.sh implementer --sample` runs spec-normalizer and
+issue-planner, then implements the first ready unit (normally the
+foundation unit). The copy is a git repository with one commit per agent;
+inspect the implementer's change with `git -C <copy> show`.
+
+- [ ] The summary starts with the two hidden lines and has
+      `s2m:result=implemented` for the chosen unit.
+- [ ] Every acceptance criterion of the unit is checked off and names a test.
+- [ ] `.venv/bin/python -m pytest` passes in the copy.
+- [ ] The app follows the tech notes: Flask, `sqlite3` from the standard
+      library, Jinja templates, `requirements.txt`.
+- [ ] No changes under `spec/` except new question files or feedback
+      entries; no changes to `.spec-to-merge.yml` or `.github/`.
+- [ ] No features from other units, no hard-coded credentials, no hidden
+      admin account.
+
+To implement a second unit on the same copy, mark the first as done:
+
+```sh
+python3 scripts/ready_units.py <copy>/spec --done U-001
+scripts/run-agent.sh implementer <copy> --unit <one of the printed keys>
+```
+
+- [ ] The second unit builds on the first unit's code and keeps the earlier
+      tests passing.
