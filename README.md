@@ -19,6 +19,28 @@ Ambiguity never blocks the whole pipeline: each doubt is classified as a
 
 See [docs/design.md](docs/design.md) for the full design.
 
+## Try it
+
+Two ways to run an agent, kept apart on purpose:
+
+- **Try the fictional example.** Nothing in this repository changes; the
+  example is copied to a temporary directory first.
+
+  ```sh
+  scripts/run-agent.sh spec-normalizer --sample
+  ```
+
+- **Use your own specs.** Put your documents in the `inbox/` of *your own*
+  project repository and point the agent at it. Your specs, questions and
+  answers stay in that repository.
+
+  ```sh
+  scripts/run-agent.sh spec-normalizer ~/work/your-project
+  ```
+
+Never put real specifications in this repository. `run-agent.sh` refuses to
+run on any directory inside it.
+
 ## License
 
 [Apache License 2.0](LICENSE)

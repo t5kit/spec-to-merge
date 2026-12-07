@@ -1,0 +1,25 @@
+# Tool allowlist for spec-normalizer.
+#
+# "tools:" lines list the built-in tools the agent can see at all (--tools).
+# "allow:" lines are permission rules that are pre-approved (--allowedTools).
+# Edit(path) rules cover every file-editing tool, including Write.
+# Everything else is denied (--permission-mode dontAsk).
+# {inbox} and {spec} are replaced with the configured paths by
+# scripts/run-agent.sh.
+#
+# No network, no GitHub access, no general shell. The workflow that runs this
+# agent opens the PR and posts questions itself.
+
+tools: Read
+tools: Glob
+tools: Grep
+tools: Edit
+tools: Write
+tools: Bash
+
+allow: Read({inbox}/**)
+allow: Read({spec}/**)
+allow: Edit({spec}/**)
+allow: Bash(sha256sum:*)
+allow: Bash(shasum -a 256:*)
+allow: Bash(ls:*)
