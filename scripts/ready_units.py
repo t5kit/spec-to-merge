@@ -34,47 +34,60 @@ def front_matter(path):
         sys.exit(f"ready_units: invalid front matter in {path}; run validate_spec.py\n{e}")
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("spec")
-    ap.add_argument("--done", default="", help="comma-separated unit keys already merged")
-    a = ap.parse_args()
-
-    plan_path = os.path.join(a.spec, "plan.yml")
+def load_spec(spec):
+    """Return (plan, requirements, questions) from a spec directory."""
+    plan_path = os.path.join(spec, "plan.yml")
     if not os.path.exists(plan_path):
         sys.exit(f"ready_units: {plan_path} not found")
     try:
         plan = yaml.safe_load(open(plan_path, encoding="utf-8")) or {}
     except yaml.YAMLError as e:
         sys.exit(f"ready_units: invalid {plan_path}; run validate_spec.py\n{e}")
-    units = plan.get("units") or []
-
     reqs = {}
-    for p in glob.glob(os.path.join(a.spec, "requirements", "REQ-*.md")):
+    for p in glob.glob(os.path.join(spec, "requirements", "REQ-*.md")):
         fm = front_matter(p)
         reqs[fm.get("id")] = fm
     questions = {}
-    for p in glob.glob(os.path.join(a.spec, "questions", "Q-*.md")):
+    for p in glob.glob(os.path.join(spec, "questions", "Q-*.md")):
         fm = front_matter(p)
         questions[fm.get("id")] = fm
+    return plan, reqs, questions
 
-    done = {k.strip() for k in a.done.split(",") if k.strip()}
+
+def open_blockers(unit, reqs, questions):
+    """Questions that still hold a unit: its blocked_by and its requirements' open_blockers."""
+    blockers = list(unit.get("blocked_by") or [])
+    for r in unit.get("requirements") or []:
+        blockers += (reqs.get(r) or {}).get("open_blockers") or []
+    return [q for q in dict.fromkeys(blockers)
+            if (questions.get(q) or {}).get("status") != "answered"]
+
+
+def ready_units(spec, done):
+    """Keys of units that are ready, in plan order."""
+    plan, reqs, questions = load_spec(spec)
+    units = plan.get("units") or []
     parents = {u.get("parent") for u in units if u.get("parent")}
-
-    def answered(qid):
-        return (questions.get(qid) or {}).get("status") == "answered"
-
+    out = []
     for u in units:
         key = u.get("key")
         if u.get("status") != "planned" or key in done or key in parents:
             continue
         if not all(d in done for d in u.get("depends_on") or []):
             continue
-        blockers = list(u.get("blocked_by") or [])
-        for r in u.get("requirements") or []:
-            blockers += (reqs.get(r) or {}).get("open_blockers") or []
-        if all(answered(q) for q in blockers):
-            print(key)
+        if not open_blockers(u, reqs, questions):
+            out.append(key)
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("spec")
+    ap.add_argument("--done", default="", help="comma-separated unit keys already merged")
+    a = ap.parse_args()
+    done = {k.strip() for k in a.done.split(",") if k.strip()}
+    for key in ready_units(a.spec, done):
+        print(key)
 
 
 if __name__ == "__main__":

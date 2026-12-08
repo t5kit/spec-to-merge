@@ -38,6 +38,8 @@ target="$(mktemp -d "${tmp_base%/}/s2m-sample.XXXXXX")"
 out="$target.out"
 mkdir -p "$out"
 cp -R "$root/examples/sample-project/." "$target/"
+# Start from the spec template, as docs/setup.md tells real users to.
+[[ -d "$target/spec" ]] || cp -R "$root/templates/spec" "$target/spec"
 rm -rf "$target/spec"
 echo "run-sample: sample copied to $target (outputs in $out)" >&2
 
@@ -55,7 +57,9 @@ run() {
   echo "run-sample: running $a${*:+ ($*)}" >&2
   "$root/scripts/run-agent.sh" "$a" "$target" "$@" | tee "$out/$name.md"
   printf '\n---\n\n'
-  if ! python3 "$root/scripts/validate_spec.py" "$target/spec" >&2; then
+  local cov=""
+  [[ "$a" == "issue-planner" ]] && cov="--coverage"
+  if ! python3 "$root/scripts/validate_spec.py" "$target/spec" $cov >&2; then
     echo "run-sample: spec is invalid after $a; stopping" >&2
     exit 1
   fi

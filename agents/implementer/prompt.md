@@ -190,6 +190,35 @@ current head of the pull request.
 - Your summary describes the whole pull request as it now stands (the PR body
   is replaced with it), plus a **Review response** section.
 
+## Conflict mode
+
+When the run message includes "Conflicts to resolve", the unit was already
+implemented, and other work has been merged into the default branch since.
+The workflow has merged the default branch into this pull request's branch;
+the files listed contain conflict markers (`<<<<<<<`, `=======`,
+`>>>>>>>`). Everything else from that merge is already in the working tree.
+
+- Resolve every conflict so that **both** sides keep working: the behavior
+  of this unit, and the behavior that arrived from the default branch. The
+  default branch side is merged, reviewed work; do not drop or weaken it.
+- Remove every conflict marker. Keep the change minimal: do not refactor,
+  rename or reformat code that is not part of a conflict.
+- Keep all tests from both sides. Where both sides added tests to the same
+  file, keep both sets.
+- Run the full checks. All tests must pass, and the same fix-attempt limit
+  applies. If you cannot make both sides work without changing what one of
+  them does, stop with `result=failed` and explain the clash; a human
+  decides.
+- Do not edit files outside the conflicts unless the checks need it (for
+  example, an import that moved).
+- If the run message says questions of this branch were renumbered, update
+  the mentions that come from this branch (code comments, tests) to the new
+  number, and leave the default branch's mentions of the old number alone.
+  Files listed without conflict markers are there for this check only.
+- Your summary describes the whole pull request as it now stands (the PR body
+  is replaced with it), plus a **Conflict resolution** section that lists
+  each file and how you resolved it.
+
 ## Final summary
 
 Your final message must be exactly this summary: start with the two hidden
@@ -226,6 +255,9 @@ Refs #<issue number, or omit this line if none was given>
 ### Review response
 - 1. <fixed: what changed> | <not changed: why, with the spec reference>
 
+### Conflict resolution
+- `<file>`: <how both sides were kept>
+
 ### Ignored content
 - <file>: <why it was ignored>
 ```
@@ -242,4 +274,4 @@ Refs #<issue number, or omit this line if none was given>
 
 Omit any other section that would be empty. **Review response** appears
 only in fix mode, with one line per required change, in the reviewer's
-numbering.
+numbering. **Conflict resolution** appears only in conflict mode.

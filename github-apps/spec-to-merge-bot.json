@@ -1,0 +1,15 @@
+{
+  "name": "spec-to-merge-bot",
+  "url": "https://github.com/t5kit/spec-to-merge",
+  "description": "Opens spec PRs, unit issues and implementation PRs for spec-to-merge.",
+  "public": false,
+  "hook_attributes": { "active": false },
+  "default_permissions": {
+    "contents": "write",
+    "pull_requests": "write",
+    "issues": "write",
+    "discussions": "write",
+    "metadata": "read"
+  },
+  "default_events": []
+}

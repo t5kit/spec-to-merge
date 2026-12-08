@@ -1,0 +1,258 @@
+# Pull request checks and review.
+#
+#   s2m-check     runs on every PR, with no secrets: validates the spec and,
+#                 if code changed, runs commands.setup + commands.check.
+#                 Make "<caller job> / s2m-check" a required status check.
+#   spec-approve  approves bot spec PRs that only touch the spec directory
+#                 and passed s2m-check (as the reviewer App, no LLM).
+#   review        runs the reviewer agent on implementer PRs and submits a
+#                 formal review as the reviewer App.
+name: s2m-pr
+
+on:
+  workflow_call:
+    inputs:
+      tools-repository:
+        type: string
+        default: t5kit/spec-to-merge
+      tools-ref:
+        type: string
+        default: main
+      bot-app-slug:
+        description: Slug of the bot GitHub App (its user is "<slug>[bot]")
+        type: string
+        required: true
+      reviewer-app-slug:
+        description: Slug of the reviewer GitHub App (its user is "<slug>[bot]")
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: s2m-pr-${{ github.repository }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  s2m-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      result: ${{ steps.check.outputs.result }}
+      spec_only: ${{ steps.files.outputs.spec_only }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch spec-to-merge tools
+        env:
+          REPO: ${{ inputs.tools-repository }}
+          REF: ${{ inputs.tools-ref }}
+        run: git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$RUNNER_TEMP/s2m"
+
+      - name: Read config
+        id: cfg
+        run: |
+          python3 -m pip install -q pyyaml
+          echo "spec=$(python3 -c "import yaml,os;c=(yaml.safe_load(open('.spec-to-merge.yml')) if os.path.exists('.spec-to-merge.yml') else {}) or {};print(str(c.get('spec_dir','spec')).rstrip('/'))")" >> "$GITHUB_OUTPUT"
+
+      - name: Changed files
+        id: files
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SPEC: ${{ steps.cfg.outputs.spec }}
+        run: |
+          git diff --name-only "$BASE"...HEAD > "$RUNNER_TEMP/files.txt"
+          cat "$RUNNER_TEMP/files.txt"
+          if grep -qv "^$SPEC/" "$RUNNER_TEMP/files.txt"; then
+            echo "spec_only=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "spec_only=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate spec
+        if: hashFiles(format('{0}/**', steps.cfg.outputs.spec)) != ''
+        run: python3 "$RUNNER_TEMP/s2m/scripts/validate_spec.py" "${{ steps.cfg.outputs.spec }}"
+
+      # PR code runs here, so this job has no secrets and a read-only token.
+      - name: Run checks
+        id: check
+        run: |
+          if [ "${{ steps.files.outputs.spec_only }}" = "true" ]; then
+            echo "result=passed" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          result="$("$RUNNER_TEMP/s2m/scripts/run-checks.sh" . "$RUNNER_TEMP/checks.log")"
+          cat "$RUNNER_TEMP/checks.log"
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+          [ "$result" != "failed" ]
+
+  spec-approve:
+    needs: s2m-check
+    if: >-
+      needs.s2m-check.outputs.spec_only == 'true' &&
+      github.event.pull_request.user.login == format('{0}[bot]', inputs.bot-app-slug)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Reviewer token
+        id: reviewer
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.S2M_REVIEWER_APP_ID }}
+          private-key: ${{ secrets.S2M_REVIEWER_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+      - name: Approve
+        env:
+          GH_TOKEN: ${{ steps.reviewer.outputs.token }}
+          PR: ${{ github.event.pull_request.html_url }}
+        run: |
+          gh pr review "$PR" --approve --body "🔍 **reviewer** — spec-only change by the bot, spec validated.
+          <!-- s2m:agent=reviewer -->"
+
+  review:
+    needs: s2m-check
+    if: >-
+      always() &&
+      needs.s2m-check.result != 'cancelled' &&
+      startsWith(github.event.pull_request.head.ref, 's2m/unit-') &&
+      github.event.pull_request.user.login == format('{0}[bot]', inputs.bot-app-slug)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch spec-to-merge tools
+        env:
+          REPO: ${{ inputs.tools-repository }}
+          REF: ${{ inputs.tools-ref }}
+        run: git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$RUNNER_TEMP/s2m"
+
+      - name: Set up
+        id: cfg
+        run: '"$RUNNER_TEMP/s2m/scripts/ci.sh" setup'
+
+      - name: Gather review inputs
+        id: inputs
+        if: steps.cfg.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          LOGIN: ${{ inputs.reviewer-app-slug }}[bot]
+        run: |
+          s2m="$RUNNER_TEMP/s2m/scripts"
+          gh pr view "$PR" --json body -q .body > "$RUNNER_TEMP/pr-body.md"
+          unit="$(sed -n 's/.*s2m:result=[a-z]* unit=\(U-[0-9]*\).*/\1/p' "$RUNNER_TEMP/pr-body.md" | head -1)"
+          issue="$(sed -n 's/^Refs #\([0-9]*\).*/\1/p' "$RUNNER_TEMP/pr-body.md" | head -1)"
+          round="$(python3 "$s2m/s2m_github.py" review-round "$PR" "$LOGIN")"
+          python3 "$s2m/s2m_github.py" history "$PR" "$LOGIN" "$RUNNER_TEMP/history" > "$RUNNER_TEMP/history.txt"
+          { echo "unit=$unit"; echo "issue=$issue"; echo "round=$round"; } >> "$GITHUB_OUTPUT"
+
+      - name: Bot token for the round limit
+        id: bot0
+        if: steps.cfg.outputs.run == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.S2M_BOT_APP_ID }}
+          private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
+          skip-token-revoke: true
+
+      - name: Stop at the round limit
+        id: limit
+        if: steps.cfg.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ steps.bot0.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ISSUE: ${{ steps.inputs.outputs.issue }}
+          P: ${{ steps.cfg.outputs.prefix }}
+        run: |
+          if [ "${{ steps.inputs.outputs.round }}" -gt "${{ steps.cfg.outputs.max_rounds }}" ]; then
+            gh pr edit "$PR" --add-label "${P}needs-human"
+            [ -n "$ISSUE" ] && gh issue edit "$ISSUE" --add-label "${P}needs-human"
+            echo "over=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Agents can read files on the runner, so no live token may exist
+      # while one runs: revoke this one as soon as it has been used.
+      - name: Revoke the token before the agent runs
+        if: always() && steps.bot0.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.bot0.outputs.token }}
+        run: gh api -X DELETE installation/token --silent
+
+      - name: Run reviewer
+        id: review
+        if: steps.cfg.outputs.run == 'true' && steps.limit.outputs.over != 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          S2M_MAX_BUDGET_USD: ${{ steps.cfg.outputs.budget }}
+          CHECKS: ${{ needs.s2m-check.outputs.result || 'not-run' }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          hist=()
+          while IFS= read -r f; do [ -n "$f" ] && hist+=(--history "$f"); done < "$RUNNER_TEMP/history.txt"
+          "$RUNNER_TEMP/s2m/scripts/run-agent.sh" reviewer . \
+            --unit "${{ steps.inputs.outputs.unit }}" --base "$BASE" --checks "$CHECKS" \
+            --round "${{ steps.inputs.outputs.round }}" --pr-body "$RUNNER_TEMP/pr-body.md" \
+            ${hist[@]+"${hist[@]}"} > "$RUNNER_TEMP/review.md"
+          cat "$RUNNER_TEMP/review.md"
+          verdict="$(sed -n 's/.*s2m:verdict=\([a-z-]*\).*/\1/p' "$RUNNER_TEMP/review.md" | head -1)"
+          echo "verdict=${verdict:-missing}" >> "$GITHUB_OUTPUT"
+
+      # Tokens for submitting are created only after the agent has finished.
+      # The reviewer token can only read code and write reviews.
+      - name: Reviewer token
+        id: reviewer
+        if: steps.review.outputs.verdict != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.S2M_REVIEWER_APP_ID }}
+          private-key: ${{ secrets.S2M_REVIEWER_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+
+      - name: Bot token
+        id: bot
+        if: steps.review.outputs.verdict != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.S2M_BOT_APP_ID }}
+          private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
+
+      # The approval rule is enforced here, not by the agent: approve only
+      # when the verdict is approve AND the checks passed.
+      - name: Submit review
+        if: steps.review.outputs.verdict != ''
+        env:
+          GH_TOKEN: ${{ steps.reviewer.outputs.token }}
+          BOT_TOKEN: ${{ steps.bot.outputs.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ISSUE: ${{ steps.inputs.outputs.issue }}
+          P: ${{ steps.cfg.outputs.prefix }}
+          CHECKS: ${{ needs.s2m-check.outputs.result || 'not-run' }}
+          VERDICT: ${{ steps.review.outputs.verdict }}
+          ROUND: ${{ steps.inputs.outputs.round }}
+          MAX: ${{ steps.cfg.outputs.max_rounds }}
+        run: |
+          if [ "$VERDICT" = "approve" ] && [ "$CHECKS" = "passed" ]; then
+            gh pr review "$PR" --approve --body-file "$RUNNER_TEMP/review.md"
+            exit 0
+          fi
+          if [ "$VERDICT" = "missing" ]; then
+            printf '🔍 **reviewer** — no verdict produced (round %s/%s).\n<!-- s2m:agent=reviewer -->\n<!-- s2m:verdict=request-changes round=%s -->\n' \
+              "$ROUND" "$MAX" "$ROUND" > "$RUNNER_TEMP/review.md"
+          fi
+          gh pr review "$PR" --request-changes --body-file "$RUNNER_TEMP/review.md"
+          if [ "$ROUND" -ge "$MAX" ]; then label="${P}needs-human"; else label="${P}changes-requested"; fi
+          GH_TOKEN="$BOT_TOKEN" gh pr edit "$PR" --add-label "$label"
+          [ -n "$ISSUE" ] && GH_TOKEN="$BOT_TOKEN" gh issue edit "$ISSUE" --add-label "$label"
+          true

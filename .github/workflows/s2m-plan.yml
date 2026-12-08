@@ -1,0 +1,380 @@
+# issue-planner: spec → plan PR + unit issues; then apply `ready` labels.
+#
+# Also, on every run (each push to the default branch included): find open
+# implementer PRs that now conflict with the default branch, merge the
+# default branch into them, and let the implementer resolve the conflicts.
+# The push re-runs checks and review, and the PR auto-merges as usual.
+name: s2m-plan
+
+on:
+  workflow_call:
+    inputs:
+      tools-repository:
+        type: string
+        default: t5kit/spec-to-merge
+      tools-ref:
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s2m-plan-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch spec-to-merge tools
+        env:
+          REPO: ${{ inputs.tools-repository }}
+          REF: ${{ inputs.tools-ref }}
+        run: git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$RUNNER_TEMP/s2m"
+
+      - name: Set up
+        id: cfg
+        run: '"$RUNNER_TEMP/s2m/scripts/ci.sh" setup'
+
+      # Plan when requirements, questions or decisions changed (or on a
+      # manual run); otherwise only refresh labels.
+      - name: Anything to plan?
+        id: pre
+        if: steps.cfg.outputs.run == 'true'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          spec="${{ steps.cfg.outputs.spec }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ ! -f "$spec/plan.yml" ]; then
+            needed=true
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            needed="$("$RUNNER_TEMP/s2m/scripts/ci.sh" spec-changed "$BEFORE" HEAD)"
+          else
+            needed=false
+          fi
+          # Self-healing: if a run was lost, requirements stay unplanned;
+          # plan again whenever coverage is incomplete.
+          if [ "$needed" != true ] && [ -d "$spec/requirements" ] \
+             && python3 "$RUNNER_TEMP/s2m/scripts/validate_spec.py" "$spec" --coverage \
+                | grep -qE 'in no planned unit|still in a planned unit'; then
+            needed=true
+          fi
+          if [ ! -d "${{ steps.cfg.outputs.spec }}/requirements" ]; then needed=false; fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
+      - name: Run issue-planner
+        if: steps.pre.outputs.needed == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          S2M_MAX_BUDGET_USD: ${{ steps.cfg.outputs.budget }}
+        run: |
+          "$RUNNER_TEMP/s2m/scripts/run-agent.sh" issue-planner . > "$RUNNER_TEMP/summary.md"
+          cat "$RUNNER_TEMP/summary.md"
+
+      - name: Validate and check changes
+        id: changes
+        if: steps.pre.outputs.needed == 'true'
+        run: |
+          python3 "$RUNNER_TEMP/s2m/scripts/validate_spec.py" "${{ steps.cfg.outputs.spec }}" --coverage
+          "$RUNNER_TEMP/s2m/scripts/ci.sh" guard spec
+          if [ -n "$(git status --porcelain)" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Bot token
+        id: bot
+        if: steps.cfg.outputs.run == 'true' && hashFiles(format('{0}/plan.yml', steps.cfg.outputs.spec)) != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.S2M_BOT_APP_ID }}
+          private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
+
+      - name: Post questions, sync issues and open the plan PR
+        if: steps.changes.outputs.any == 'true'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          APP_SLUG: ${{ steps.bot.outputs.app-slug }}
+          S2M_AGENT: issue-planner
+          S2M_MERGE_METHOD: ${{ steps.cfg.outputs.merge_method }}
+        run: |
+          s2m="$RUNNER_TEMP/s2m/scripts"
+          spec="${{ steps.cfg.outputs.spec }}"
+          python3 "$s2m/s2m_github.py" ensure-labels
+          python3 "$s2m/s2m_github.py" post-questions "$spec"
+          python3 "$s2m/s2m_github.py" sync-issues "$spec"
+          python3 "$s2m/validate_spec.py" "$spec" --coverage
+          "$s2m/ci.sh" open-pr "s2m/plan-${{ github.run_id }}" \
+            "🗂️ Update plan" "$RUNNER_TEMP/summary.md" "${{ steps.cfg.outputs.prefix }}spec"
+
+      # Labels follow the plan on the default branch plus the state of the
+      # issues; a plan PR still open is picked up after it merges.
+      - name: Sync ready labels
+        if: steps.bot.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: |
+          git checkout -q -- . && git clean -qfd
+          git switch -q "${{ steps.cfg.outputs.base_branch }}"
+          python3 "$RUNNER_TEMP/s2m/scripts/s2m_github.py" ensure-labels
+          python3 "$RUNNER_TEMP/s2m/scripts/s2m_github.py" sync-labels "${{ steps.cfg.outputs.spec }}"
+
+  conflicts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.find.outputs.prs }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch spec-to-merge tools
+        env:
+          REPO: ${{ inputs.tools-repository }}
+          REF: ${{ inputs.tools-ref }}
+        run: git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$RUNNER_TEMP/s2m"
+
+      - name: Read config
+        id: cfg
+        run: '"$RUNNER_TEMP/s2m/scripts/ci.sh" setup'
+
+      # GitHub computes mergeability in the background after a push, so
+      # "UNKNOWN" is retried for a while.
+      - name: Find conflicting implementer PRs
+        id: find
+        if: steps.cfg.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOT: ${{ vars.S2M_BOT_APP_SLUG }}
+          P: ${{ steps.cfg.outputs.prefix }}
+        run: |
+          prs="$(gh pr list --state open --limit 100 --json number,headRefName,author,labels \
+            --jq "[.[] | select((.headRefName | startswith(\"s2m/unit-\"))
+                   and (.author.login == \"app/$BOT\" or .author.login == \"$BOT[bot]\")
+                   and ([.labels[].name] | index(\"${P}needs-human\") | not)) | .number] | .[]")"
+          found=()
+          for pr in $prs; do
+            state=UNKNOWN
+            for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+              state="$(gh pr view "$pr" --json mergeable -q .mergeable)"
+              [ "$state" != UNKNOWN ] && break
+              sleep 10
+            done
+            echo "PR #$pr: $state"
+            [ "$state" = CONFLICTING ] && found+=("$pr")
+          done
+          json="$(printf '%s\n' ${found[@]+"${found[@]}"} | python3 -c 'import json,sys; print(json.dumps([int(l) for l in sys.stdin if l.strip()]))')"
+          echo "prs=$json" >> "$GITHUB_OUTPUT"
+
+  resolve:
+    needs: conflicts
+    if: needs.conflicts.outputs.prs != '' && needs.conflicts.outputs.prs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        pr: ${{ fromJSON(needs.conflicts.outputs.prs) }}
+    concurrency:
+      group: s2m-pr-fix-${{ github.repository }}-${{ matrix.pr }}
+      cancel-in-progress: false
+    steps:
+      - name: Find the branch
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ matrix.pr }}
+        run: echo "branch=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json headRefName -q .headRefName)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pr.outputs.branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch spec-to-merge tools
+        env:
+          REPO: ${{ inputs.tools-repository }}
+          REF: ${{ inputs.tools-ref }}
+        run: git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$RUNNER_TEMP/s2m"
+
+      - name: Set up
+        id: cfg
+        run: '"$RUNNER_TEMP/s2m/scripts/ci.sh" setup'
+
+      - name: Gather inputs
+        id: inputs
+        if: steps.cfg.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ matrix.pr }}
+        run: |
+          gh pr view "$PR" --json body -q .body > "$RUNNER_TEMP/pr-body.md"
+          unit="$(sed -n 's/.*s2m:result=[a-z]* unit=\(U-[0-9]*\).*/\1/p' "$RUNNER_TEMP/pr-body.md" | head -1)"
+          issue="$(sed -n 's/^Refs #\([0-9]*\).*/\1/p' "$RUNNER_TEMP/pr-body.md" | head -1)"
+          attempts="$(gh pr view "$PR" --json comments -q '[.comments[] | select(.body | contains("s2m:conflicts"))] | length')"
+          over=false
+          [ "$attempts" -ge "${{ steps.cfg.outputs.max_fix }}" ] && over=true
+          { echo "unit=$unit"; echo "issue=$issue"; echo "over=$over"; } >> "$GITHUB_OUTPUT"
+
+      # The merge commit keeps the conflict markers for now, so that the
+      # guard below sees only what the agent changed.
+      - name: Merge the default branch
+        id: merge
+        if: steps.cfg.outputs.run == 'true' && steps.inputs.outputs.over != 'true'
+        env:
+          BASE: ${{ steps.cfg.outputs.base_branch }}
+          SPEC: ${{ steps.cfg.outputs.spec }}
+        run: |
+          git config user.name s2m-runner
+          git config user.email s2m-runner@users.noreply.github.com
+          if git merge -q --no-edit "origin/$BASE"; then
+            echo "result=clean" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Parallel units may have filed different questions under the same
+          # number: renumber this branch's question first.
+          python3 "$RUNNER_TEMP/s2m/scripts/renumber_questions.py" "$SPEC" | tee "$RUNNER_TEMP/renumbered.txt"
+          git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
+          awk '$1 == "check" {print $2}' "$RUNNER_TEMP/renumbered.txt" >> "$RUNNER_TEMP/conflicts.txt"
+          sort -u -o "$RUNNER_TEMP/conflicts.txt" "$RUNNER_TEMP/conflicts.txt"
+          cat "$RUNNER_TEMP/conflicts.txt"
+          if grep -qE "^(\.github/|\.spec-to-merge\.yml$|$SPEC/)" "$RUNNER_TEMP/conflicts.txt"; then
+            echo "Conflicts in files the implementer may not change." > "$RUNNER_TEMP/summary.md"
+            echo "result=human" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ ! -s "$RUNNER_TEMP/conflicts.txt" ]; then
+            git commit -q --no-edit
+            echo "result=clean" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            cat "$RUNNER_TEMP/conflicts.txt"
+            if grep -q '^renumbered ' "$RUNNER_TEMP/renumbered.txt"; then
+              echo
+              echo "Questions of this branch renumbered by the runner, because the default"
+              echo "branch already has a different question under the same number:"
+              awk '$1 == "renumbered" {print "- " $2 " is now " $3 " (" $4 ")"}' "$RUNNER_TEMP/renumbered.txt"
+              echo "In the files above, mentions that come from this branch must use the new"
+              echo "number; mentions that come from the default branch keep the old one."
+            fi
+          } > "$RUNNER_TEMP/conflicts-note.md"
+          {
+            echo "Commits merged in:"
+            git log --oneline "HEAD..origin/$BASE"
+            echo
+            echo "Files changed on the default branch since this branch started:"
+            git diff --stat "$(git merge-base HEAD "origin/$BASE")" "origin/$BASE"
+          } > "$RUNNER_TEMP/merged-in.md"
+          git add -A
+          git commit -q --no-edit
+          echo "result=conflicts" >> "$GITHUB_OUTPUT"
+
+      - name: Run implementer in conflict mode
+        id: run
+        if: steps.merge.outputs.result == 'conflicts'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          S2M_MAX_BUDGET_USD: ${{ steps.cfg.outputs.budget }}
+        run: |
+          issue_args=()
+          [ -n "${{ steps.inputs.outputs.issue }}" ] && issue_args=(--issue "${{ steps.inputs.outputs.issue }}")
+          "$RUNNER_TEMP/s2m/scripts/run-agent.sh" implementer . \
+            --unit "${{ steps.inputs.outputs.unit }}" ${issue_args[@]+"${issue_args[@]}"} \
+            --conflicts "$RUNNER_TEMP/conflicts-note.md" --merged-in "$RUNNER_TEMP/merged-in.md" \
+            > "$RUNNER_TEMP/summary.md" || true
+          cat "$RUNNER_TEMP/summary.md"
+          result="$(sed -n 's/.*s2m:result=\([a-z]*\).*/\1/p' "$RUNNER_TEMP/summary.md" | head -1)"
+          echo "result=${result:-failed}" >> "$GITHUB_OUTPUT"
+
+      - name: Check the resolution
+        id: check
+        if: steps.merge.outputs.result == 'clean' || steps.run.outputs.result == 'implemented'
+        run: |
+          s2m="$RUNNER_TEMP/s2m/scripts"
+          if [ -f "$RUNNER_TEMP/conflicts.txt" ]; then
+            while IFS= read -r f; do
+              if [ -f "$f" ] && grep -nE '^(<<<<<<<|>>>>>>>)( |$)' "$f"; then
+                echo "Conflict markers left in $f" >&2; exit 1
+              fi
+            done < "$RUNNER_TEMP/conflicts.txt"
+          fi
+          "$s2m/ci.sh" guard code
+          python3 "$s2m/validate_spec.py" "${{ steps.cfg.outputs.spec }}"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Bot token
+        id: bot
+        if: always() && steps.cfg.outputs.run == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.S2M_BOT_APP_ID }}
+          private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
+
+      - name: Push the merge
+        if: steps.check.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          APP_SLUG: ${{ steps.bot.outputs.app-slug }}
+          S2M_AGENT: implementer
+          PR: ${{ matrix.pr }}
+          BASE: ${{ steps.cfg.outputs.base_branch }}
+          ISSUE: ${{ steps.inputs.outputs.issue }}
+          RESULT: ${{ steps.merge.outputs.result }}
+        run: |
+          s2m="$RUNNER_TEMP/s2m/scripts"
+          python3 "$s2m/s2m_github.py" post-questions "${{ steps.cfg.outputs.spec }}"
+          "$s2m/ci.sh" push-merge "🔀 Merge $BASE into #$PR"
+          if [ -f "$RUNNER_TEMP/renumbered.txt" ]; then
+            awk '$1 == "renumbered" {print $4}' "$RUNNER_TEMP/renumbered.txt" | while IFS= read -r q; do
+              python3 "$s2m/s2m_github.py" update-question-issue "$q"
+            done
+          fi
+          if [ "$RESULT" = conflicts ]; then
+            if [ -n "$ISSUE" ]; then
+              grep -q "^Refs #$ISSUE" "$RUNNER_TEMP/summary.md" || printf '\nRefs #%s\n' "$ISSUE" >> "$RUNNER_TEMP/summary.md"
+            fi
+            gh pr edit "$PR" --body-file "$RUNNER_TEMP/summary.md"
+            { echo "<!-- s2m:conflicts -->"; cat "$RUNNER_TEMP/summary.md"; } > "$RUNNER_TEMP/comment.md"
+          else
+            printf '<!-- s2m:agent=implementer -->\n<!-- s2m:conflicts -->\n🔀 Merged `%s` into this branch (no conflicts left after merging).\n' "$BASE" > "$RUNNER_TEMP/comment.md"
+          fi
+          gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
+
+      - name: Hand over to a human
+        if: >-
+          always() && steps.bot.outputs.token != '' && (
+            steps.inputs.outputs.over == 'true' || steps.merge.outputs.result == 'human' ||
+            steps.run.outputs.result == 'blocked' || steps.run.outputs.result == 'failed' ||
+            failure())
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          PR: ${{ matrix.pr }}
+          ISSUE: ${{ steps.inputs.outputs.issue }}
+          P: ${{ steps.cfg.outputs.prefix }}
+        run: |
+          {
+            echo "<!-- s2m:agent=implementer -->"
+            echo "<!-- s2m:conflicts -->"
+            echo "🔀 This pull request conflicts with the default branch and could not be updated automatically. A human needs to resolve it."
+            echo
+            [ -f "$RUNNER_TEMP/summary.md" ] && cat "$RUNNER_TEMP/summary.md"
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr edit "$PR" --add-label "${P}needs-human"
+          gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
+          [ -n "$ISSUE" ] && gh issue edit "$ISSUE" --add-label "${P}needs-human"
+          true

@@ -1,0 +1,88 @@
+# spec-normalizer: inbox → spec PR (auto-merged when s2m-check passes).
+# Called from the target repository's workflow; see
+# templates/workflows/spec-to-merge.yml.
+name: s2m-normalize
+
+on:
+  workflow_call:
+    inputs:
+      tools-repository:
+        type: string
+        default: t5kit/spec-to-merge
+      tools-ref:
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: s2m-normalize-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  normalize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Tools live outside the workspace so no agent can modify them.
+      - name: Fetch spec-to-merge tools
+        env:
+          REPO: ${{ inputs.tools-repository }}
+          REF: ${{ inputs.tools-ref }}
+        run: git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$RUNNER_TEMP/s2m"
+
+      - name: Set up
+        id: cfg
+        run: '"$RUNNER_TEMP/s2m/scripts/ci.sh" setup'
+
+      - name: Anything to normalize?
+        id: pre
+        if: steps.cfg.outputs.run == 'true'
+        run: echo "needed=$("$RUNNER_TEMP/s2m/scripts/ci.sh" needs-normalize)" >> "$GITHUB_OUTPUT"
+
+      - name: Run spec-normalizer
+        if: steps.pre.outputs.needed == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          S2M_MAX_BUDGET_USD: ${{ steps.cfg.outputs.budget }}
+        run: |
+          "$RUNNER_TEMP/s2m/scripts/run-agent.sh" spec-normalizer . > "$RUNNER_TEMP/summary.md"
+          cat "$RUNNER_TEMP/summary.md"
+
+      - name: Validate and check changes
+        id: changes
+        if: steps.pre.outputs.needed == 'true'
+        run: |
+          python3 "$RUNNER_TEMP/s2m/scripts/validate_spec.py" "${{ steps.cfg.outputs.spec }}"
+          "$RUNNER_TEMP/s2m/scripts/ci.sh" guard spec
+          if [ -n "$(git status --porcelain)" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; fi
+
+      # App tokens are created only after the agent has finished.
+      - name: Bot token
+        id: bot
+        if: steps.changes.outputs.any == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.S2M_BOT_APP_ID }}
+          private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
+
+      - name: Post questions and open the spec PR
+        if: steps.changes.outputs.any == 'true'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          APP_SLUG: ${{ steps.bot.outputs.app-slug }}
+          S2M_AGENT: spec-normalizer
+          S2M_MERGE_METHOD: ${{ steps.cfg.outputs.merge_method }}
+        run: |
+          s2m="$RUNNER_TEMP/s2m/scripts"
+          python3 "$s2m/s2m_github.py" ensure-labels
+          python3 "$s2m/s2m_github.py" post-questions "${{ steps.cfg.outputs.spec }}"
+          python3 "$s2m/validate_spec.py" "${{ steps.cfg.outputs.spec }}"
+          "$s2m/ci.sh" open-pr "s2m/spec-${{ github.run_id }}" \
+            "📝 Update spec from inbox" "$RUNNER_TEMP/summary.md" "${{ steps.cfg.outputs.prefix }}spec"

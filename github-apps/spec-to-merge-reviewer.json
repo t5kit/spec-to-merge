@@ -1,0 +1,14 @@
+{
+  "name": "spec-to-merge-reviewer",
+  "url": "https://github.com/t5kit/spec-to-merge",
+  "description": "Submits reviews on spec-to-merge pull requests.",
+  "public": false,
+  "hook_attributes": { "active": false },
+  "default_permissions": {
+    "contents": "write",
+    "pull_requests": "write",
+    "issues": "read",
+    "metadata": "read"
+  },
+  "default_events": []
+}

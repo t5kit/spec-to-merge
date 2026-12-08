@@ -44,6 +44,8 @@ Two ways to run an agent, kept apart on purpose:
 Never put real specifications in this repository. `run-agent.sh` refuses to
 run on any directory inside it.
 
+To run the pipeline on GitHub, see [docs/setup.md](docs/setup.md).
+
 ## License
 
 [Apache License 2.0](LICENSE)

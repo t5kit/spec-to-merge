@@ -1,0 +1,54 @@
+# closer: an implementer PR was merged → close its issue, label it merged,
+# then refresh `ready` labels so the next units can start.
+name: s2m-close
+
+on:
+  workflow_call:
+    inputs:
+      tools-repository:
+        type: string
+        default: t5kit/spec-to-merge
+      tools-ref:
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  close:
+    if: github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 's2m/unit-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          persist-credentials: false
+
+      - name: Fetch spec-to-merge tools
+        env:
+          REPO: ${{ inputs.tools-repository }}
+          REF: ${{ inputs.tools-ref }}
+        run: git clone -q --depth 1 --branch "$REF" "https://github.com/$REPO.git" "$RUNNER_TEMP/s2m"
+
+      - name: Read config
+        id: cfg
+        run: |
+          python3 -m pip install -q pyyaml
+          echo "spec=$(python3 -c "import yaml,os;c=(yaml.safe_load(open('.spec-to-merge.yml')) if os.path.exists('.spec-to-merge.yml') else {}) or {};print(str(c.get('spec_dir','spec')).rstrip('/'))")" >> "$GITHUB_OUTPUT"
+
+      - name: Bot token
+        id: bot
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.S2M_BOT_APP_ID }}
+          private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
+
+      - name: Close the unit and refresh labels
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: |
+          s2m="$RUNNER_TEMP/s2m/scripts"
+          python3 "$s2m/s2m_github.py" close-unit "${{ github.event.pull_request.number }}"
+          python3 "$s2m/s2m_github.py" sync-labels "${{ steps.cfg.outputs.spec }}"
