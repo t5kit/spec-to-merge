@@ -230,8 +230,6 @@ with its marker:
   `<!-- s2m:agent=implementer -->` so agents can find their own (and each
   other's) comments without parsing the visible text.
 
----
-
 ### 3.7 Keeping PRs mergeable (conflict mode)
 
 Units run in parallel, so a PR can start to conflict with the default
@@ -266,6 +264,36 @@ but unmergeable forever.
 - Conflicts in `.github/`, `.spec-to-merge.yml` or the spec directory, a
   failed resolution, or more than `limits.max_fix_attempts` resolutions on
   one PR give `needs-human`.
+
+### 3.8 answer-ingest (answers → B)
+
+- Runs when someone comments on a question issue, on each push to the
+  default branch, on the schedule, and on manual runs. Every run looks at
+  all open question issues (§5, "When an answer arrives").
+- Only comments from people with write access to the repository count
+  (checked through the GitHub API, not by the agent). Other comments are
+  ignored; bot comments never count.
+- For each question with new comments since answer-ingest last replied, the
+  agent decides: **answered**, **unclear** (it writes one follow-up
+  question) or **none** (not an answer yet).
+- Answered: it records the answer in the question file, applies it to the
+  requirement text (removes blockers, confirms or replaces assumptions,
+  removes requirements the answer made unnecessary), writes a decision for
+  blockers, and files new questions for new doubts. It never creates
+  requirements: new scope in an answer is reported for a human to add to
+  the inbox.
+- All answers of one run go into one spec PR, approved without an LLM like
+  every bot spec PR, and auto-merged. Only one answer PR is open at a time,
+  because answers touch the same requirements; its merge pushes to the
+  default branch, which starts the next run.
+- After the merge: the issues of answered questions are closed, `ready`
+  labels are refreshed (held units start), and units that were already
+  started or merged on a requirement whose meaning changed get
+  `needs-recheck`. Redoing that work is roadmap step 7.
+- An answer that fails the checks (guard, validator, question not marked
+  answered) is not applied; the question gets `needs-human`.
+
+---
 
 ## 4. Normalized spec format (B)
 
@@ -426,13 +454,20 @@ APIs, security or external contracts is a blocker by default.
 
 ### When an answer arrives
 
-1. The answer-ingest job (webhook or schedule) detects it.
-2. The question file is updated, and the answer is applied to the affected
-   requirements.
-3. If an answer contradicts an assumption that was already implemented,
-   the linked issues/PRs get `needs-recheck` and the implementer picks
-   them up again.
+1. The answer-ingest job (comment event, push, schedule or manual run)
+   finds comments from people with write access that came after its last
+   reply on the question issue.
+2. answer-ingest updates the question file and applies the answer to the
+   affected requirements, in a spec PR that auto-merges. An unclear answer
+   gets a follow-up question as a comment instead.
+3. If an answer replaces an assumption (or removes a requirement) that
+   already-started or merged units were built on, those unit issues get
+   `needs-recheck`. Picking them up again is roadmap step 7.
 4. Held issues whose blockers are all answered become `ready`.
+
+To answer, comment on the question issue in plain words; choosing a
+numbered option ("1") is enough. To change an answer after it was applied,
+edit the spec through a normal PR (roadmap step 7 will handle this case).
 
 ---
 
@@ -466,8 +501,8 @@ merged    → needs-recheck (a later answer invalidated an assumption)
 | s2m-check, reviewer | PR opened, updated or reopened | `s2m-pr.yml` |
 | implementer (fix mode) | Reviewer App submits **Request changes** | `s2m-fix.yml` |
 | implementer (conflict mode) | Push to the default branch, schedule, or a unit issue labeled `in-review`; open implementer PRs that conflict with the default branch | `s2m-resolve.yml` |
-| closer | Implementer PR merged | `s2m-close.yml` |
-| answer-ingest | Not yet implemented | — |
+| closer | Implementer PR merged; answer PR merged (close answered questions, `needs-recheck`) | `s2m-close.yml` |
+| answer-ingest | New comment on a question issue (not by a bot), push to the default branch, schedule, manual | `s2m-answer.yml` |
 
 All jobs run as GitHub Actions in the target repository. A single caller
 workflow (`templates/workflows/spec-to-merge.yml`) routes events to the
@@ -606,6 +641,7 @@ spec-to-merge/
 │   ├── issue-planner/
 │   ├── implementer/
 │   ├── reviewer/
+│   ├── answer-ingest/
 │   └── closer/
 ├── github-apps/              # manifests for the bot and reviewer GitHub Apps
 ├── templates/                # spec/ and caller-workflow templates for target repos
@@ -624,7 +660,7 @@ spec-to-merge/
 3. **implementer** opening PRs (merge by hand at this stage).
 4. **reviewer** with the bounded fix loop.
 5. GitHub workflows for the agents above, auto-merge and **closer**.
-6. Answer ingest and Slack notifications.
+6. Answer ingest (done). Slack notifications are moved after step 7.
 7. Source change detection and `needs-recheck`.
 
 Each phase ships with a run against `examples/sample-project`.

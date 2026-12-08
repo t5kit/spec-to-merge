@@ -6,6 +6,8 @@ Checks (docs/design.md §4):
     matter, the required fields, and an ID matching its file name;
   - cross references exist: open_blockers, assumption questions, related,
     question `affects`;
+  - an answered question has a non-empty `## Answer` section and is in no
+    requirement's open_blockers;
   - sources.yml, plan.yml and feedback.yml (when present) are valid and
     consistent: unique unit keys, existing parents and dependencies, no
     dependency cycles, criteria cite a requirement of their unit;
@@ -186,6 +188,8 @@ def main():
                 problem(path, f"open_blockers refers to unknown question {q}")
             elif questions[q][0].get("class") != "blocker":
                 problem(path, f"open_blockers lists {q}, which is not a blocker")
+            elif questions[q][0].get("status") == "answered":
+                problem(path, f"open_blockers lists {q}, which is answered; apply the answer and remove it")
         for a in as_list(fm.get("assumptions")):
             if not isinstance(a, dict) or not a.get("id") or not a.get("text"):
                 problem(path, "each assumption needs id and text")
@@ -198,6 +202,11 @@ def main():
         for r in as_list(fm.get("affects")):
             if r not in reqs:
                 problem(path, f"affects unknown requirement {r}")
+        if fm.get("status") == "answered":
+            body = open(path, encoding="utf-8").read().split("---", 2)[-1]
+            m = re.search(r"(?ms)^## Answer\s*$(.*?)(?=^## |\Z)", body)
+            if not m or not m.group(1).strip():
+                problem(path, "answered, but the '## Answer' section is empty")
 
     src_path = os.path.join(spec, "sources.yml")
     if os.path.exists(src_path):

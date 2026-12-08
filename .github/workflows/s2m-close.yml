@@ -1,5 +1,7 @@
 # closer: an implementer PR was merged → close its issue, label it merged,
 # then refresh `ready` labels so the next units can start.
+# An answer PR was merged → close the answered questions' issues, label units
+# whose requirements changed `needs-recheck`, and refresh `ready` labels.
 name: s2m-close
 
 on:
@@ -17,7 +19,10 @@ permissions:
 
 jobs:
   close:
-    if: github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 's2m/unit-')
+    if: >-
+      github.event.pull_request.merged == true && (
+        startsWith(github.event.pull_request.head.ref, 's2m/unit-') ||
+        startsWith(github.event.pull_request.head.ref, 's2m/answer-'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -45,10 +50,15 @@ jobs:
           app-id: ${{ secrets.S2M_BOT_APP_ID }}
           private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
 
-      - name: Close the unit and refresh labels
+      - name: Close and refresh labels
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
           s2m="$RUNNER_TEMP/s2m/scripts"
-          python3 "$s2m/s2m_github.py" close-unit "${{ github.event.pull_request.number }}"
+          case "$HEAD_REF" in
+            s2m/unit-*) python3 "$s2m/s2m_github.py" close-unit "$PR" ;;
+            s2m/answer-*) python3 "$s2m/s2m_github.py" apply-answers "${{ steps.cfg.outputs.spec }}" "$PR" ;;
+          esac
           python3 "$s2m/s2m_github.py" sync-labels "${{ steps.cfg.outputs.spec }}"

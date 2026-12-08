@@ -12,7 +12,7 @@
 #   spec-changed BEFORE AFTER
 #                            print "true" if requirements, questions or
 #                            decisions changed between two commits
-#   guard spec|code          fail if the working tree changes files the mode
+#   guard spec|code|answer   fail if the working tree changes files the mode
 #                            does not allow (see below)
 #   open-pr BRANCH TITLE BODY_FILE [LABEL]
 #                            commit everything on BRANCH, push, open a PR,
@@ -32,6 +32,8 @@
 #   code  anything except .github/, .spec-to-merge.yml and the spec
 #         directory; new files under <spec>/questions/ and changes to
 #         <spec>/feedback.yml are allowed
+#   answer  existing requirements, new decisions, new questions, the
+#         glossary, and the question file named by S2M_QUESTION (Q-xxx)
 set -euo pipefail
 
 tools="$(cd "$(dirname "$0")/.." && pwd -P)"
@@ -121,6 +123,15 @@ cmd_guard() {
             git cat-file -e "HEAD:$f" 2>/dev/null && bad+=("$f (existing question)") ;;
           "$spec/"*) bad+=("$f") ;;
         esac ;;
+      answer)
+        case "$f" in
+          "$spec/questions/${S2M_QUESTION:?S2M_QUESTION is required}.md"|"$spec/glossary.md") ;;
+          "$spec/requirements/"*)
+            git cat-file -e "HEAD:$f" 2>/dev/null || bad+=("$f (new requirement)") ;;
+          "$spec/questions/"*|"$spec/decisions/"*)
+            git cat-file -e "HEAD:$f" 2>/dev/null && bad+=("$f (existing file)") ;;
+          *) bad+=("$f") ;;
+        esac ;;
       *) echo "ci.sh: unknown guard mode $mode" >&2; exit 2 ;;
     esac
   done < <(changed_files)
@@ -187,5 +198,5 @@ case "$cmd" in
   open-pr) cmd_open_pr "$@" ;;
   push-current) cmd_push_current "$@" ;;
   push-merge) cmd_push_merge "$@" ;;
-  *) sed -n '2,33p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,35p' "$0" >&2; exit 2 ;;
 esac

@@ -1,0 +1,28 @@
+# Tool allowlist for answer-ingest.
+#
+# "tools:" lines list the built-in tools the agent can see at all (--tools).
+# "allow:" lines are permission rules that are pre-approved (--allowedTools).
+# "deny:"  lines are always refused, even if an allow rule matches
+#          (--disallowedTools).
+# Edit(path) rules cover every file-editing tool, including Write.
+# Everything else is denied (--permission-mode dontAsk).
+# {spec} is replaced with the configured path, and {validate} with a Bash
+# rule for scripts/validate_spec.py, by scripts/run-agent.sh.
+#
+# No network, no GitHub access, and no shell except the spec validator. The
+# comments are passed in the run message. The workflow posts the reply,
+# opens the spec PR and checks which files changed (ci.sh guard answer).
+
+tools: Read
+tools: Glob
+tools: Grep
+tools: Edit
+tools: Write
+tools: Bash
+
+allow: Read({spec}/**)
+allow: Edit({spec}/questions/**)
+allow: Edit({spec}/requirements/**)
+allow: Edit({spec}/decisions/**)
+allow: Edit({spec}/glossary.md)
+allow: {validate}

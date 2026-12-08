@@ -24,6 +24,13 @@ Commands:
                                 (title and body), e.g. after renumbering
   close-unit <pr>               after a merged PR: close the issue it
                                 references, label it merged
+  pending-answers <spec> <dir>  find open question issues with new comments
+                                from people with write access; write the new
+                                and earlier comments to <dir>/<Q>.new.md and
+                                <dir>/<Q>.earlier.md; print "<Q> <issue>"
+  apply-answers <spec> <pr>     after a merged answer PR: close the issues of
+                                answered questions, label units whose
+                                requirements changed `needs-recheck`
 
 Options: --dry-run prints the gh calls that would change something.
 """
@@ -300,6 +307,115 @@ def update_question_issue(args):
     print(f"{fm['id']} -> issue #{m.group(1)} updated")
 
 
+# ---------------------------------------------------------------- answers
+
+WRITE_PERMISSIONS = {"admin", "maintain", "write"}
+ANSWER_TAG = tag("agent", "answer-ingest")
+
+
+def repo_name():
+    return gh("repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner").strip()
+
+
+def question_files(spec):
+    """Map question ID -> (front matter, path)."""
+    out = {}
+    for path in glob.glob(os.path.join(spec, "questions", "Q-*.md")):
+        fm = question_issue(open(path, encoding="utf-8").read())[0]
+        out[fm["id"]] = (fm, path)
+    return out
+
+
+def issue_number(fm):
+    m = re.search(r"/issues/(\d+)", str(fm.get("github") or ""))
+    return int(m.group(1)) if m else None
+
+
+def render_comments(comments):
+    return "\n\n".join(
+        f"--- comment by @{c['user']['login']} at {c['created_at']} ({c['html_url']}) ---\n{c.get('body') or ''}"
+        for c in comments)
+
+
+def pending_answers(args):
+    """Questions whose issue has comments from writers that answer-ingest
+    has not looked at yet: those after its last reply."""
+    repo = repo_name()
+    os.makedirs(args.dir, exist_ok=True)
+    allowed = {}
+
+    def can_write(login):
+        if login not in allowed:
+            perm = gh_json("api", f"repos/{repo}/collaborators/{login}/permission") or {}
+            allowed[login] = perm.get("permission") in WRITE_PERMISSIONS
+        return allowed[login]
+
+    for qid, (fm, _) in sorted(question_files(args.spec).items()):
+        n = issue_number(fm)
+        if fm.get("status") != "open" or not n:
+            continue
+        if gh_json("api", f"repos/{repo}/issues/{n}").get("state") != "open":
+            continue
+        comments = gh_json("api", f"repos/{repo}/issues/{n}/comments", "--paginate") or []
+        last = max((i for i, c in enumerate(comments) if ANSWER_TAG in (c.get("body") or "")), default=-1)
+        earlier, new, skipped = comments[:last + 1], [], 0
+        for c in comments[last + 1:]:
+            user = c.get("user") or {}
+            if user.get("type") == "Bot" or "s2m:agent=" in (c.get("body") or ""):
+                continue
+            if can_write(user.get("login", "")):
+                new.append(c)
+            else:
+                skipped += 1
+        if skipped:
+            print(f"{qid}: ignored {skipped} comment(s) from people without write access", file=sys.stderr)
+        if not new:
+            continue
+        open(os.path.join(args.dir, f"{qid}.new.md"), "w", encoding="utf-8").write(render_comments(new))
+        open(os.path.join(args.dir, f"{qid}.earlier.md"), "w", encoding="utf-8").write(
+            render_comments(earlier) or "(none)")
+        print(qid, n)
+
+
+def apply_answers(args):
+    """After an answer PR is merged: close answered questions' issues and
+    flag units whose requirements changed meaning."""
+    pr = gh_json("pr", "view", str(args.pr), "--json", "body,mergedAt")
+    if not pr.get("mergedAt"):
+        sys.exit(f"s2m_github: PR #{args.pr} is not merged")
+    repo = repo_name()
+    for qid, (fm, _) in sorted(question_files(args.spec).items()):
+        n = issue_number(fm)
+        if fm.get("status") not in ("answered", "withdrawn") or not n:
+            continue
+        if gh_json("api", f"repos/{repo}/issues/{n}").get("state") != "open":
+            continue
+        gh("issue", "close", str(n), "--reason", "completed", "--comment",
+           f"✅ **answer-ingest** — {qid} is {fm['status']}; the spec was updated in #{args.pr}.\n" + ANSWER_TAG,
+           write=True)
+        print(f"{qid}: closed issue #{n}")
+    changed = set()
+    for m in re.finditer(r"s2m:result=answered question=Q-\d+ changed=([A-Z0-9,-]*)", pr.get("body") or ""):
+        changed |= {r for r in m.group(1).split(",") if r}
+    if not changed:
+        return
+    plan, _, _ = load_spec(args.spec)
+    issues = unit_issues()
+    started = {label(x) for x in ("in-progress", "in-review", "changes-requested", "merged")}
+    for u in plan.get("units") or []:
+        hit = sorted(changed & set(u.get("requirements") or []))
+        i = issues.get(u.get("key"))
+        if not hit or not i or not (i["state"] == "CLOSED" or i["labels"] & started):
+            continue
+        if label("needs-recheck") in i["labels"]:
+            continue
+        gh("issue", "edit", str(i["number"]), "--add-label", label("needs-recheck"), write=True)
+        gh("issue", "comment", str(i["number"]), "--body",
+           f"🔁 **answer-ingest** — an answer changed {', '.join(hit)} (#{args.pr}). "
+           "Work already done for this unit may need to be redone.\n" + ANSWER_TAG, write=True)
+        print(f"{u['key']}: needs-recheck ({', '.join(hit)})")
+
+
 def close_unit(args):
     pr = gh_json("pr", "view", str(args.pr), "--json", "body,mergedAt,number")
     if not pr.get("mergedAt"):
@@ -332,6 +448,8 @@ def main():
     p = sub.add_parser("history"); p.add_argument("pr", type=int); p.add_argument("login"); p.add_argument("dir"); p.set_defaults(fn=history)
     p = sub.add_parser("close-unit"); p.add_argument("pr", type=int); p.set_defaults(fn=close_unit)
     p = sub.add_parser("update-question-issue"); p.add_argument("path"); p.set_defaults(fn=update_question_issue)
+    p = sub.add_parser("pending-answers"); p.add_argument("spec"); p.add_argument("dir"); p.set_defaults(fn=pending_answers)
+    p = sub.add_parser("apply-answers"); p.add_argument("spec"); p.add_argument("pr", type=int); p.set_defaults(fn=apply_answers)
     a = ap.parse_args()
     DRY_RUN = a.dry_run
     a.fn(a)
