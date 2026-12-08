@@ -114,8 +114,16 @@ Anything that hits a limit gets `s2m:needs-human`.
 
 ## Stopping everything
 
-Set `paused: true` in `.spec-to-merge.yml` and push. Every job checks this
-first and does nothing while it is set.
+Set `paused: true` in `.spec-to-merge.yml` and merge that change. Every job
+checks this first and does nothing while it is set.
+
+Because the default branch is protected, that change needs a pull request.
+To stop at once, disable the workflow instead, and enable it again later:
+
+```sh
+gh workflow disable spec-to-merge.yml -R your-org/your-repo
+gh workflow enable  spec-to-merge.yml -R your-org/your-repo
+```
 
 ## Not yet available
 
