@@ -238,8 +238,13 @@ Units run in parallel, so a PR can start to conflict with the default
 branch when another unit merges first. Without help it would stay approved
 but unmergeable forever.
 
-- Every `s2m-plan.yml` run (each push to the default branch included)
-  lists open implementer PRs that GitHub reports as conflicting.
+- `s2m-resolve.yml` lists open implementer PRs that GitHub reports as
+  conflicting. It runs on each push to the default branch, on the schedule,
+  and when a unit issue gets `in-review` (a PR was just opened). The last
+  trigger is needed because GitHub runs no `pull_request` workflows for a
+  PR that already conflicts when it is opened: such a PR would otherwise
+  wait with no checks and no review until the next push.
+- A PR that is already up to date (another run merged first) is skipped.
 - For each one, the workflow merges the default branch into the PR branch.
   If no conflict remains, it pushes the merge as is.
 - Parallel units can file different questions under the same free number.
@@ -460,7 +465,7 @@ merged    → needs-recheck (a later answer invalidated an assumption)
 | implementer | Unit issue labeled `ready` | `s2m-implement.yml` |
 | s2m-check, reviewer | PR opened, updated or reopened | `s2m-pr.yml` |
 | implementer (fix mode) | Reviewer App submits **Request changes** | `s2m-fix.yml` |
-| implementer (conflict mode) | Every `s2m-plan.yml` run finds open implementer PRs that conflict with the default branch | `s2m-plan.yml` (jobs `conflicts`, `resolve`) |
+| implementer (conflict mode) | Push to the default branch, schedule, or a unit issue labeled `in-review`; open implementer PRs that conflict with the default branch | `s2m-resolve.yml` |
 | closer | Implementer PR merged | `s2m-close.yml` |
 | answer-ingest | Not yet implemented | — |
 
