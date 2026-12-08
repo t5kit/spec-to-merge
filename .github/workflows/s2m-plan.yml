@@ -46,12 +46,20 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ ! -f "${{ steps.cfg.outputs.spec }}/plan.yml" ]; then
+          spec="${{ steps.cfg.outputs.spec }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ ! -f "$spec/plan.yml" ]; then
             needed=true
           elif [ "${{ github.event_name }}" = "push" ]; then
             needed="$("$RUNNER_TEMP/s2m/scripts/ci.sh" spec-changed "$BEFORE" HEAD)"
           else
             needed=false
+          fi
+          # Self-healing: if a run was lost, requirements stay unplanned;
+          # plan again whenever coverage is incomplete.
+          if [ "$needed" != true ] && [ -d "$spec/requirements" ] \
+             && python3 "$RUNNER_TEMP/s2m/scripts/validate_spec.py" "$spec" --coverage \
+                | grep -qE 'in no planned unit|still in a planned unit'; then
+            needed=true
           fi
           if [ ! -d "${{ steps.cfg.outputs.spec }}/requirements" ]; then needed=false; fi
           echo "needed=$needed" >> "$GITHUB_OUTPUT"

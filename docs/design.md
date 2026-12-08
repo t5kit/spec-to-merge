@@ -423,7 +423,7 @@ merged    → needs-recheck (a later answer invalidated an assumption)
 | Job | Trigger | Reusable workflow |
 |---|---|---|
 | spec-normalizer | Push to the default branch, schedule, manual; runs only if inbox hashes differ from `sources.yml` or `feedback.yml` has open entries | `s2m-normalize.yml` |
-| issue-planner | Push that changes requirements, questions or decisions; manual. Every run (and schedule) also refreshes `ready` labels | `s2m-plan.yml` |
+| issue-planner | Push that changes requirements, questions or decisions; manual; any run (push or schedule) that finds an active requirement in no unit, so a lost run heals itself. Every run also refreshes `ready` labels | `s2m-plan.yml` |
 | implementer | Unit issue labeled `ready` | `s2m-implement.yml` |
 | s2m-check, reviewer | PR opened, updated or reopened | `s2m-pr.yml` |
 | implementer (fix mode) | Reviewer App submits **Request changes** | `s2m-fix.yml` |
