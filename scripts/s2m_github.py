@@ -276,8 +276,8 @@ def history(args):
 
 
 def close_unit(args):
-    pr = gh_json("pr", "view", str(args.pr), "--json", "body,merged,number")
-    if not pr.get("merged"):
+    pr = gh_json("pr", "view", str(args.pr), "--json", "body,mergedAt,number")
+    if not pr.get("mergedAt"):
         sys.exit(f"s2m_github: PR #{args.pr} is not merged")
     m = re.search(r"(?mi)^Refs #(\d+)", pr.get("body") or "")
     if not m:
