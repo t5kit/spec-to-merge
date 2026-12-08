@@ -172,7 +172,7 @@ Agents act through **two GitHub Apps**:
 | App | Used by | Key permissions |
 |---|---|---|
 | `spec-to-merge-bot` | spec-normalizer, issue-planner, implementer, closer | Contents: write, Pull requests: write, Issues: write, Discussions: write |
-| `spec-to-merge-reviewer` | reviewer | Contents: read, Pull requests: write (to submit reviews), Issues: read |
+| `spec-to-merge-reviewer` | reviewer | Contents: write (so its approvals count), Pull requests: write (to submit reviews), Issues: read |
 
 Why GitHub Apps rather than the user's account or Actions' default
 `GITHUB_TOKEN`:
@@ -188,9 +188,16 @@ Why two:
 - GitHub does not let an author approve its own PR. A separate reviewer
   identity can submit real **Approve / Request changes** reviews, so
   branch protection can require an approving review.
-- The reviewer reads a lot of untrusted text. Without write access to
-  contents, a reviewer that is misled by injected instructions still
-  cannot change code or merge.
+- The reviewer reads a lot of untrusted text, so its identity is kept
+  apart from the one that pushes code.
+
+The reviewer App needs **Contents: write** on the installation: GitHub
+counts an approval toward required reviews only when the reviewer has
+write access. (A first test with Contents: read submitted an approval that
+branch protection ignored.) The write access is never used: the workflow
+creates the reviewer token only after the agent has finished, scoped down
+to `contents: read` and `pull-requests: write`, and uses it only to submit
+the review.
 
 Setup stays light: both Apps are created from manifests shipped in
 `github-apps/`, so creating each one is a link and a button. The repo is
@@ -476,8 +483,9 @@ prompts and are meant for development and debugging.
   turn limit. Hitting any limit means `needs-human`, never a retry storm.
 - **Budget**: per-run and per-day spend limits; the pipeline pauses when
   reached.
-- **Least privilege**: each agent gets only the tools it needs, and the
-  reviewer runs under its own App with no write access to contents.
+- **Least privilege**: each agent gets only the tools it needs. The
+  reviewer runs under its own App, and its tokens are scoped down to
+  reading code and writing reviews.
 - **Concurrency**: only issues without unfinished dependencies run in
   parallel; one active run per issue.
 - **Untrusted input**: inbox documents, issue comments and answers are
@@ -488,9 +496,11 @@ prompts and are meant for development and debugging.
   job checks it first.
 - **CI isolation**: spec-to-merge's own scripts are cloned outside the
   workspace, so no agent can modify the code that later validates and
-  pushes its work. Checkouts do not persist credentials. GitHub App tokens
-  are created only after the agent step and are never in an agent's
-  environment. The job that runs PR code (`s2m-check`) has no secrets.
+  pushes its work. Checkouts do not persist credentials. Agents can read
+  files on the runner, so no live GitHub App token exists while an agent
+  runs: tokens that are needed before the agent step (labels, round
+  limits) are revoked right after use, and the rest are created after the
+  agent step. Tokens are never in an agent's environment. The job that runs PR code (`s2m-check`) has no secrets.
   Untrusted text (titles, review bodies) reaches shell steps only through
   environment variables.
 - **Known limitation**: the implementer runs project commands while its own

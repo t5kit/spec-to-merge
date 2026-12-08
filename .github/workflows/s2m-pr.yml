@@ -22,6 +22,10 @@ on:
         description: Slug of the bot GitHub App (its user is "<slug>[bot]")
         type: string
         required: true
+      reviewer-app-slug:
+        description: Slug of the reviewer GitHub App (its user is "<slug>[bot]")
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -101,6 +105,8 @@ jobs:
         with:
           app-id: ${{ secrets.S2M_REVIEWER_APP_ID }}
           private-key: ${{ secrets.S2M_REVIEWER_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
       - name: Approve
         env:
           GH_TOKEN: ${{ steps.reviewer.outputs.token }}
@@ -135,21 +141,13 @@ jobs:
         id: cfg
         run: '"$RUNNER_TEMP/s2m/scripts/ci.sh" setup'
 
-      - name: Reviewer token
-        id: reviewer
-        if: steps.cfg.outputs.run == 'true'
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ secrets.S2M_REVIEWER_APP_ID }}
-          private-key: ${{ secrets.S2M_REVIEWER_PRIVATE_KEY }}
-
       - name: Gather review inputs
         id: inputs
         if: steps.cfg.outputs.run == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          LOGIN: ${{ steps.reviewer.outputs.app-slug }}[bot]
+          LOGIN: ${{ inputs.reviewer-app-slug }}[bot]
         run: |
           s2m="$RUNNER_TEMP/s2m/scripts"
           gh pr view "$PR" --json body -q .body > "$RUNNER_TEMP/pr-body.md"
@@ -159,19 +157,20 @@ jobs:
           python3 "$s2m/s2m_github.py" history "$PR" "$LOGIN" "$RUNNER_TEMP/history" > "$RUNNER_TEMP/history.txt"
           { echo "unit=$unit"; echo "issue=$issue"; echo "round=$round"; } >> "$GITHUB_OUTPUT"
 
-      - name: Bot token
-        id: bot
+      - name: Bot token for the round limit
+        id: bot0
         if: steps.cfg.outputs.run == 'true'
         uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.S2M_BOT_APP_ID }}
           private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
+          skip-token-revoke: true
 
       - name: Stop at the round limit
         id: limit
         if: steps.cfg.outputs.run == 'true'
         env:
-          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          GH_TOKEN: ${{ steps.bot0.outputs.token }}
           PR: ${{ github.event.pull_request.number }}
           ISSUE: ${{ steps.inputs.outputs.issue }}
           P: ${{ steps.cfg.outputs.prefix }}
@@ -181,6 +180,14 @@ jobs:
             [ -n "$ISSUE" ] && gh issue edit "$ISSUE" --add-label "${P}needs-human"
             echo "over=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # Agents can read files on the runner, so no live token may exist
+      # while one runs: revoke this one as soon as it has been used.
+      - name: Revoke the token before the agent runs
+        if: always() && steps.bot0.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.bot0.outputs.token }}
+        run: gh api -X DELETE installation/token --silent
 
       - name: Run reviewer
         id: review
@@ -200,6 +207,26 @@ jobs:
           cat "$RUNNER_TEMP/review.md"
           verdict="$(sed -n 's/.*s2m:verdict=\([a-z-]*\).*/\1/p' "$RUNNER_TEMP/review.md" | head -1)"
           echo "verdict=${verdict:-missing}" >> "$GITHUB_OUTPUT"
+
+      # Tokens for submitting are created only after the agent has finished.
+      # The reviewer token can only read code and write reviews.
+      - name: Reviewer token
+        id: reviewer
+        if: steps.review.outputs.verdict != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.S2M_REVIEWER_APP_ID }}
+          private-key: ${{ secrets.S2M_REVIEWER_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: write
+
+      - name: Bot token
+        id: bot
+        if: steps.review.outputs.verdict != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.S2M_BOT_APP_ID }}
+          private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
 
       # The approval rule is enforced here, not by the agent: approve only
       # when the verdict is approve AND the checks passed.

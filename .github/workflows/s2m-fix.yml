@@ -72,6 +72,7 @@ jobs:
         with:
           app-id: ${{ secrets.S2M_BOT_APP_ID }}
           private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
+          skip-token-revoke: true
 
       - name: Stop at the fix limit
         id: limit
@@ -87,6 +88,14 @@ jobs:
             [ -n "$ISSUE" ] && gh issue edit "$ISSUE" --add-label "${P}needs-human"
             echo "over=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # Agents can read files on the runner, so no live token may exist
+      # while one runs: revoke this one as soon as it has been used.
+      - name: Revoke the token before the agent runs
+        if: always() && steps.bot.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: gh api -X DELETE installation/token --silent
 
       - name: Run implementer in fix mode
         id: run

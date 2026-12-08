@@ -29,8 +29,13 @@ Create each App from its manifest in [`github-apps/`](../github-apps/):
 6. Repeat with
    [`spec-to-merge-reviewer.json`](../github-apps/spec-to-merge-reviewer.json).
 
-The reviewer App has no write access to contents, so it cannot change code
-or merge, even if a review is misled by text in a pull request.
+The reviewer App needs **Contents: Read and write**, because GitHub counts
+an approval toward required reviews only from reviewers with write access.
+The workflows never use that access: the reviewer token is created after
+the reviewer agent has finished and is scoped down to reading code and
+writing reviews. If you change an App's permissions later, accept the
+change under **Settings → Applications → Installed GitHub Apps → Review
+request** for that App.
 
 ## 2. Add secrets and variables
 

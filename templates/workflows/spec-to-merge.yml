@@ -51,6 +51,7 @@ jobs:
     uses: t5kit/spec-to-merge/.github/workflows/s2m-pr.yml@main
     with:
       bot-app-slug: ${{ vars.S2M_BOT_APP_SLUG }}
+      reviewer-app-slug: ${{ vars.S2M_REVIEWER_APP_SLUG }}
     secrets: inherit
 
   fix:
