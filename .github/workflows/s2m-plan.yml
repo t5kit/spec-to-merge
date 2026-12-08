@@ -245,13 +245,34 @@ jobs:
             echo "result=clean" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # Parallel units may have filed different questions under the same
+          # number: renumber this branch's question first.
+          python3 "$RUNNER_TEMP/s2m/scripts/renumber_questions.py" "$SPEC" | tee "$RUNNER_TEMP/renumbered.txt"
           git diff --name-only --diff-filter=U > "$RUNNER_TEMP/conflicts.txt"
+          awk '$1 == "check" {print $2}' "$RUNNER_TEMP/renumbered.txt" >> "$RUNNER_TEMP/conflicts.txt"
+          sort -u -o "$RUNNER_TEMP/conflicts.txt" "$RUNNER_TEMP/conflicts.txt"
           cat "$RUNNER_TEMP/conflicts.txt"
           if grep -qE "^(\.github/|\.spec-to-merge\.yml$|$SPEC/)" "$RUNNER_TEMP/conflicts.txt"; then
             echo "Conflicts in files the implementer may not change." > "$RUNNER_TEMP/summary.md"
             echo "result=human" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          if [ ! -s "$RUNNER_TEMP/conflicts.txt" ]; then
+            git commit -q --no-edit
+            echo "result=clean" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            cat "$RUNNER_TEMP/conflicts.txt"
+            if grep -q '^renumbered ' "$RUNNER_TEMP/renumbered.txt"; then
+              echo
+              echo "Questions of this branch renumbered by the runner, because the default"
+              echo "branch already has a different question under the same number:"
+              awk '$1 == "renumbered" {print "- " $2 " is now " $3 " (" $4 ")"}' "$RUNNER_TEMP/renumbered.txt"
+              echo "In the files above, mentions that come from this branch must use the new"
+              echo "number; mentions that come from the default branch keep the old one."
+            fi
+          } > "$RUNNER_TEMP/conflicts-note.md"
           {
             echo "Commits merged in:"
             git log --oneline "HEAD..origin/$BASE"
@@ -274,7 +295,7 @@ jobs:
           [ -n "${{ steps.inputs.outputs.issue }}" ] && issue_args=(--issue "${{ steps.inputs.outputs.issue }}")
           "$RUNNER_TEMP/s2m/scripts/run-agent.sh" implementer . \
             --unit "${{ steps.inputs.outputs.unit }}" ${issue_args[@]+"${issue_args[@]}"} \
-            --conflicts "$RUNNER_TEMP/conflicts.txt" --merged-in "$RUNNER_TEMP/merged-in.md" \
+            --conflicts "$RUNNER_TEMP/conflicts-note.md" --merged-in "$RUNNER_TEMP/merged-in.md" \
             > "$RUNNER_TEMP/summary.md" || true
           cat "$RUNNER_TEMP/summary.md"
           result="$(sed -n 's/.*s2m:result=\([a-z]*\).*/\1/p' "$RUNNER_TEMP/summary.md" | head -1)"
@@ -318,6 +339,11 @@ jobs:
           s2m="$RUNNER_TEMP/s2m/scripts"
           python3 "$s2m/s2m_github.py" post-questions "${{ steps.cfg.outputs.spec }}"
           "$s2m/ci.sh" push-merge "🔀 Merge $BASE into #$PR"
+          if [ -f "$RUNNER_TEMP/renumbered.txt" ]; then
+            awk '$1 == "renumbered" {print $4}' "$RUNNER_TEMP/renumbered.txt" | while IFS= read -r q; do
+              python3 "$s2m/s2m_github.py" update-question-issue "$q"
+            done
+          fi
           if [ "$RESULT" = conflicts ]; then
             if [ -n "$ISSUE" ]; then
               grep -q "^Refs #$ISSUE" "$RUNNER_TEMP/summary.md" || printf '\nRefs #%s\n' "$ISSUE" >> "$RUNNER_TEMP/summary.md"

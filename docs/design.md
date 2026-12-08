@@ -242,6 +242,12 @@ but unmergeable forever.
   lists open implementer PRs that GitHub reports as conflicting.
 - For each one, the workflow merges the default branch into the PR branch.
   If no conflict remains, it pushes the merge as is.
+- Parallel units can file different questions under the same free number.
+  `scripts/renumber_questions.py` keeps the default branch's question,
+  moves this branch's question to the next free number, rewrites the old
+  ID in files only this branch changed, and lists files that both sides
+  touched for the implementer to check. The posted issue is retitled and
+  gets a comment.
 - Otherwise it commits the merge with the conflict markers locally and runs
   the implementer in **conflict mode** with the list of conflicted files
   and a summary of what was merged in. The agent resolves the conflicts so

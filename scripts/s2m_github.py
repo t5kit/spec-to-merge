@@ -20,6 +20,8 @@ Commands:
                                 (reviews by <login> so far + 1)
   history <pr> <login> <dir>    write earlier reviews by <login> and fix
                                 summaries into <dir>, oldest first; print paths
+  update-question-issue <file>  rewrite the posted issue of a question file
+                                (title and body), e.g. after renumbering
   close-unit <pr>               after a merged PR: close the issue it
                                 references, label it merged
 
@@ -100,24 +102,29 @@ def ensure_labels(_args):
 
 # ---------------------------------------------------------------- questions
 
+def question_issue(text):
+    """Front matter, issue title and issue body for a question file."""
+    parts = text.split("---", 2)
+    fm = yaml.safe_load(parts[1]) or {}
+    question = parts[2].split("## Answer")[0].replace("## Question", "", 1).strip()
+    first = next((l for l in question.splitlines() if l.strip()
+                  and not l.startswith(("❓", "**", ">"))), fm["id"])
+    title = f"❓ {fm['id']} · {fm.get('class')}: {first.strip()[:90]}"
+    body = "\n".join([
+        question, "",
+        "---",
+        f"Answer by commenting on this issue. Affects: {', '.join(fm.get('affects') or []) or 'the whole project'}.",
+        tag("agent", fm.get("asked_by", "unknown")), tag("question", fm["id"]),
+    ])
+    return fm, title, body
+
+
 def post_questions(args):
     for path in sorted(glob.glob(os.path.join(args.spec, "questions", "Q-*.md"))):
         text = open(path, encoding="utf-8").read()
-        parts = text.split("---", 2)
-        fm = yaml.safe_load(parts[1]) or {}
+        fm, title, body = question_issue(text)
         if fm.get("github") or fm.get("status") != "open":
             continue
-        body_md = parts[2]
-        question = body_md.split("## Answer")[0].replace("## Question", "", 1).strip()
-        first = next((l for l in question.splitlines() if l.strip()
-                      and not l.startswith(("❓", "**", ">"))), fm["id"])
-        title = f"❓ {fm['id']} · {fm.get('class')}: {first.strip()[:90]}"
-        body = "\n".join([
-            question, "",
-            "---",
-            f"Answer by commenting on this issue. Affects: {', '.join(fm.get('affects') or []) or 'the whole project'}.",
-            tag("agent", fm.get("asked_by", "unknown")), tag("question", fm["id"]),
-        ])
         labels = [label("question")]
         url = gh("issue", "create", "--title", title, "--body-file", "-",
                  "--label", ",".join(labels), write=True, input_text=body).strip()
@@ -277,6 +284,22 @@ def history(args):
         print(path)
 
 
+def update_question_issue(args):
+    """Rewrite the title and body of an already posted question (after it
+    was renumbered)."""
+    fm, title, body = question_issue(open(args.path, encoding="utf-8").read())
+    m = re.search(r"/issues/(\d+)", str(fm.get("github") or ""))
+    if not m:
+        print(f"{fm['id']}: not posted yet; nothing to update")
+        return
+    gh("issue", "edit", m.group(1), "--title", title, "--body-file", "-", write=True, input_text=body)
+    gh("issue", "comment", m.group(1), "--body",
+       f"🔢 This question was renumbered to {fm['id']}, because another unit filed a "
+       f"different question under the same number in parallel. Answers here still apply.\n"
+       + tag("agent", "implementer"), write=True)
+    print(f"{fm['id']} -> issue #{m.group(1)} updated")
+
+
 def close_unit(args):
     pr = gh_json("pr", "view", str(args.pr), "--json", "body,mergedAt,number")
     if not pr.get("mergedAt"):
@@ -308,6 +331,7 @@ def main():
     p = sub.add_parser("review-round"); p.add_argument("pr", type=int); p.add_argument("login"); p.set_defaults(fn=review_round)
     p = sub.add_parser("history"); p.add_argument("pr", type=int); p.add_argument("login"); p.add_argument("dir"); p.set_defaults(fn=history)
     p = sub.add_parser("close-unit"); p.add_argument("pr", type=int); p.set_defaults(fn=close_unit)
+    p = sub.add_parser("update-question-issue"); p.add_argument("path"); p.set_defaults(fn=update_question_issue)
     a = ap.parse_args()
     DRY_RUN = a.dry_run
     a.fn(a)

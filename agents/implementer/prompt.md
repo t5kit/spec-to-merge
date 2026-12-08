@@ -211,6 +211,10 @@ the files listed contain conflict markers (`<<<<<<<`, `=======`,
   decides.
 - Do not edit files outside the conflicts unless the checks need it (for
   example, an import that moved).
+- If the run message says questions of this branch were renumbered, update
+  the mentions that come from this branch (code comments, tests) to the new
+  number, and leave the default branch's mentions of the old number alone.
+  Files listed without conflict markers are there for this check only.
 - Your summary describes the whole pull request as it now stands (the PR body
   is replaced with it), plus a **Conflict resolution** section that lists
   each file and how you resolved it.
