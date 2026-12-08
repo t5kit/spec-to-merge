@@ -15,6 +15,10 @@
 # implementer works on the first ready unit (scripts/ready_units.py).
 # reviewer runs the review loop like the workflow does: checks, review, and
 # on "request-changes" an implementer fix run, up to max_review_rounds.
+#
+# answer-ingest runs after spec-normalizer and issue-planner. It answers
+# questions with the fictional comments in the sample's answers.yml, one run
+# per answer on the same copy, and reports each result against `expect`.
 set -euo pipefail
 
 # Pipeline order. Add agents here as they are implemented.
@@ -24,10 +28,14 @@ root="$(cd "$(dirname "$0")/.." && pwd -P)"
 last="${1:-${pipeline[${#pipeline[@]}-1]}}"
 
 agents=()
-for a in "${pipeline[@]}"; do
-  agents+=("$a")
-  [[ "$a" == "$last" ]] && break
-done
+if [[ "$last" == "answer-ingest" ]]; then
+  agents=(spec-normalizer issue-planner answer-ingest)
+else
+  for a in "${pipeline[@]}"; do
+    agents+=("$a")
+    [[ "$a" == "$last" ]] && break
+  done
+fi
 [[ "${agents[${#agents[@]}-1]}" == "$last" ]] || {
   echo "run-sample: unknown agent '$last' (known: ${pipeline[*]})" >&2
   exit 2
@@ -105,6 +113,40 @@ for a in "${agents[@]}"; do
         pr_body="$out/fix-$r.md"
         history+=("$out/review-$r.md" "$out/fix-$r.md")
       done
+      ;;
+    answer-ingest)
+      # Write one comment file per answer whose pattern matches an open
+      # question: "<index> <Q-id> <expect>" lines in $out/answers.txt.
+      python3 - "$target/spec" "$target/answers.yml" "$out" <<'PY'
+import glob, os, re, sys, yaml
+spec, fixtures, out = sys.argv[1:]
+data = yaml.safe_load(open(fixtures)) or {}
+taken, lines = set(), []
+for i, a in enumerate(data.get("answers") or [], 1):
+    for path in sorted(glob.glob(os.path.join(spec, "questions", "Q-*.md"))):
+        text = open(path, encoding="utf-8").read()
+        q = os.path.basename(path)[:-3]
+        question = text.split("## Answer")[0]
+        if q in taken or "status: open" not in text or not re.search(a["match"], question, re.I):
+            continue
+        taken.add(q)
+        open(os.path.join(out, f"answer-{i}.comments.md"), "w").write(
+            f"--- comment by @{a['login']} at 2026-01-01T00:00:00Z "
+            f"(https://example.com/issues/1#comment-{i}) ---\n{a['body']}")
+        lines.append(f"{i} {q} {a['expect']}")
+        break
+    else:
+        print(f"run-sample: no open question matches answer {i} ({a['match']})", file=sys.stderr)
+open(os.path.join(out, "answers.txt"), "w").write("".join(l + "\n" for l in lines))
+PY
+      [[ -s "$out/answers.txt" ]] || { echo "run-sample: no question to answer" >&2; exit 1; }
+      while read -r i q expect; do
+        run answer-ingest "answer-$i" --question "$q" --answers "$out/answer-$i.comments.md"
+        result="$(sed -n 's/.*s2m:result=\([a-z]*\).*/\1/p' "$out/answer-$i.md" | head -1)"
+        status="$(sed -n 's/^status: *//p' "$target/spec/questions/$q.md" | head -1)"
+        if [[ "|$expect|" == *"|${result:-missing}|"* ]]; then verdict=ok; else verdict=UNEXPECTED; fi
+        echo "run-sample: answer $i -> $q: result ${result:-missing} (expected $expect), question status $status: $verdict" >&2
+      done < "$out/answers.txt"
       ;;
     *)
       run "$a" "$a"

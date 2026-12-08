@@ -112,6 +112,18 @@ Commit Markdown or text documents to `inbox/` on the default branch. Then:
 
 Anything that hits a limit gets `s2m:needs-human`.
 
+## Answering questions
+
+Agents post each question as an issue labeled `s2m:question`. To answer,
+comment on the issue in plain words; picking a numbered option ("1") is
+enough. Only comments from people with write access to the repository
+count.
+
+answer-ingest replies on the issue. If the answer is clear, it updates the
+spec in a pull request that merges on its own, and the issue closes when
+it is merged; units held by the question then start. If the answer leaves
+something open, it asks a follow-up question in the same issue.
+
 ## Stopping everything
 
 Set `paused: true` in `.spec-to-merge.yml` and merge that change. Every job
@@ -127,7 +139,5 @@ gh workflow enable  spec-to-merge.yml -R your-org/your-repo
 
 ## Not yet available
 
-- Applying answers to questions automatically (answer ingest) and Slack
-  notifications. For now, edit the question file's `## Answer`, set
-  `status: answered`, and push; the next runs treat it as binding.
+- Slack notifications.
 - Detecting changes to already-implemented requirements (`needs-recheck`).

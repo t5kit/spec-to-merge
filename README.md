@@ -31,6 +31,7 @@ Two ways to run an agent, kept apart on purpose:
   scripts/run-agent.sh issue-planner --sample   # runs spec-normalizer first
   scripts/run-agent.sh implementer --sample     # ...and implements one unit
   scripts/run-agent.sh reviewer --sample        # ...and runs the review loop
+  scripts/run-agent.sh answer-ingest --sample   # normalize, plan, then apply fictional answers
   ```
 
 - **Use your own specs.** Put your documents in the `inbox/` of *your own*

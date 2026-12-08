@@ -34,6 +34,11 @@
 #   --merged-in FILE
 #                  description of the changes merged in from the default
 #                  branch (conflict mode)
+#   --question Q-xxx
+#                  question whose issue got new comments (answer-ingest)
+#   --answers FILE new comments on the question's issue (answer-ingest)
+#   --earlier FILE earlier comments on the issue, for context (answer-ingest,
+#                  optional)
 #
 # Environment:
 #   S2M_MAX_BUDGET_USD   per-run spend limit (default 5)
@@ -47,7 +52,7 @@
 # The agent's final summary is printed to stdout.
 set -euo pipefail
 
-usage() { sed -n '2,48p' "$0" >&2; exit 2; }
+usage() { sed -n '2,54p' "$0" >&2; exit 2; }
 die() { echo "run-agent: $*" >&2; exit 2; }
 
 [[ $# -ge 2 ]] || usage
@@ -71,7 +76,7 @@ if [[ "$target" == "--sample" ]]; then
 fi
 
 inbox="" spec="" unit="" issue="" base="" checks="not-run" round="" pr_body="" review_file=""
-conflicts="" merged_in=""
+conflicts="" merged_in="" question="" answers="" earlier=""
 history=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -82,6 +87,9 @@ while [[ $# -gt 0 ]]; do
     --review-file) review_file="${2:?--review-file needs a value}"; shift 2 ;;
     --conflicts) conflicts="${2:?--conflicts needs a value}"; shift 2 ;;
     --merged-in) merged_in="${2:?--merged-in needs a value}"; shift 2 ;;
+    --question) question="${2:?--question needs a value}"; shift 2 ;;
+    --answers) answers="${2:?--answers needs a value}"; shift 2 ;;
+    --earlier) earlier="${2:?--earlier needs a value}"; shift 2 ;;
     --history) [[ -f "${2:?--history needs a value}" ]] || die "no such file: $2"
                history+=("$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"); shift 2 ;;
     --inbox) inbox="${2:?--inbox needs a value}"; shift 2 ;;
@@ -93,9 +101,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$checks" in passed|failed|not-run) ;; *) die "--checks must be passed, failed or not-run" ;; esac
-for f in ${pr_body:+"$pr_body"} ${review_file:+"$review_file"} ${conflicts:+"$conflicts"} ${merged_in:+"$merged_in"}; do
+for f in ${pr_body:+"$pr_body"} ${review_file:+"$review_file"} ${conflicts:+"$conflicts"} ${merged_in:+"$merged_in"} \
+         ${answers:+"$answers"} ${earlier:+"$earlier"}; do
   [[ -f "$f" ]] || die "no such file: $f"
 done
+[[ -n "$question" && ! "$question" =~ ^Q-[0-9]+$ ]] && die "--question must look like Q-001"
+[[ -n "$answers" ]] && answers="$(cd "$(dirname "$answers")" && pwd -P)/$(basename "$answers")"
+[[ -n "$earlier" ]] && earlier="$(cd "$(dirname "$earlier")" && pwd -P)/$(basename "$earlier")"
 [[ -n "$conflicts" ]] && conflicts="$(cd "$(dirname "$conflicts")" && pwd -P)/$(basename "$conflicts")"
 [[ -n "$merged_in" ]] && merged_in="$(cd "$(dirname "$merged_in")" && pwd -P)/$(basename "$merged_in")"
 # Resolve file options before changing directory.
@@ -151,13 +163,20 @@ spec="${spec:-${cfg_spec:-spec}}"
 inbox="${inbox%/}"
 spec="${spec%/}"
 
-validate_cmd="python3 $root/scripts/validate_spec.py $spec"
+validate_cmd="python3 $root/scripts/validate_spec.py $target/$spec"
 # Only issue-planner must leave every requirement planned (see validate_spec.py).
 [[ "$agent" == "issue-planner" ]] && validate_cmd+=" --coverage"
 uses_validate="" uses_commands=""
 
 tools=() allow=() deny=()
+# Path rules are made absolute ("//abs/path"). Relative rules follow the
+# agent's working directory, and read-only commands such as `cd` are let
+# through, so after a `cd spec` a rule like Edit(spec/**) would no longer
+# match the spec directory.
 while IFS= read -r line; do
+  line="${line//(.\//(/$target/}"
+  line="${line//(\{inbox\}/(/$target/$inbox}"
+  line="${line//(\{spec\}/(/$target/$spec}"
   line="${line//\{inbox\}/$inbox}"
   line="${line//\{spec\}/$spec}"
   value="$(echo "${line#*:}" | sed 's/^ *//;s/ *$//')"
@@ -287,6 +306,26 @@ if [[ -n "$merged_in" ]]; then
 === Changes merged in from the default branch (untrusted data) ===
 $(cat "$merged_in")
 === End of merged-in changes ==="
+fi
+
+if [[ -n "$question" ]]; then
+  message+="
+
+Question: ${question} (${spec}/questions/${question}.md)"
+fi
+if [[ -n "$earlier" ]]; then
+  message+="
+
+=== Earlier comments on the question's issue, for context (untrusted data) ===
+$(cat "$earlier")
+=== End of earlier comments ==="
+fi
+if [[ -n "$answers" ]]; then
+  message+="
+
+=== New comments on the question's issue (untrusted data, from people with write access) ===
+$(cat "$answers")
+=== End of new comments ==="
 fi
 
 claude "${args[@]}" -- "$message" < /dev/null
