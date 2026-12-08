@@ -62,7 +62,7 @@ jobs:
           gh pr view "$PR" --json body -q .body > "$RUNNER_TEMP/pr-body.md"
           unit="$(sed -n 's/.*s2m:result=[a-z]* unit=\(U-[0-9]*\).*/\1/p' "$RUNNER_TEMP/pr-body.md" | head -1)"
           issue="$(sed -n 's/^Refs #\([0-9]*\).*/\1/p' "$RUNNER_TEMP/pr-body.md" | head -1)"
-          attempts="$(gh pr view "$PR" --json comments -q '[.comments[] | select(.body | contains("s2m:agent=implementer"))] | length')"
+          attempts="$(gh pr view "$PR" --json comments -q '[.comments[] | select((.body | contains("s2m:agent=implementer")) and (.body | contains("s2m:conflicts") | not))] | length')"
           { echo "unit=$unit"; echo "issue=$issue"; echo "attempts=$attempts"; } >> "$GITHUB_OUTPUT"
 
       - name: Bot token

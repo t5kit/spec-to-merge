@@ -19,6 +19,9 @@
 #                            enable auto-merge; print the PR number
 #   push-current MESSAGE     commit everything on the checked-out branch and
 #                            push it
+#   push-merge MESSAGE       fold the working tree into the merge commit at
+#                            HEAD (made by the conflicts job), take it over as
+#                            the bot, and push the checked-out branch
 #
 # Environment for open-pr / push-current: GH_TOKEN (App token), APP_SLUG,
 # S2M_AGENT (commit trailer), GITHUB_REPOSITORY, optional S2M_MERGE_METHOD
@@ -163,6 +166,18 @@ cmd_push_current() {
   git push -q origin "HEAD:$(git rev-parse --abbrev-ref HEAD)"
 }
 
+cmd_push_merge() {
+  git rev-parse -q --verify HEAD^2 >/dev/null || { echo "ci.sh: HEAD is not a merge commit" >&2; exit 1; }
+  git_identity
+  git add -A
+  git commit -q --amend --reset-author -F - <<EOF
+$1
+
+S2M-Agent: ${S2M_AGENT:?S2M_AGENT is required}
+EOF
+  git push -q origin "HEAD:$(git rev-parse --abbrev-ref HEAD)"
+}
+
 cmd="${1:-}"; shift || true
 case "$cmd" in
   setup) cmd_setup ;;
@@ -171,5 +186,6 @@ case "$cmd" in
   guard) cmd_guard "$@" ;;
   open-pr) cmd_open_pr "$@" ;;
   push-current) cmd_push_current "$@" ;;
-  *) sed -n '2,30p' "$0" >&2; exit 2 ;;
+  push-merge) cmd_push_merge "$@" ;;
+  *) sed -n '2,33p' "$0" >&2; exit 2 ;;
 esac

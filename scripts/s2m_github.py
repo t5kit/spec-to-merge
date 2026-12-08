@@ -259,7 +259,9 @@ def reviews_by(pr, login):
 
 
 def review_round(args):
-    print(len(reviews_by(args.pr, args.login)) + 1)
+    # Only requests for changes use up rounds: an approval that is dismissed
+    # by a later push (a conflict resolution) does not.
+    print(sum(r.get("state") == "CHANGES_REQUESTED" for r in reviews_by(args.pr, args.login)) + 1)
 
 
 def history(args):

@@ -28,6 +28,12 @@
 #                  review to address; switches implementer to fix mode
 #   --history FILE earlier review or fix summary, oldest first; repeat for
 #                  each one (reviewer, from round 2)
+#   --conflicts FILE
+#                  list of files with conflict markers after merging the
+#                  default branch; switches implementer to conflict mode
+#   --merged-in FILE
+#                  description of the changes merged in from the default
+#                  branch (conflict mode)
 #
 # Environment:
 #   S2M_MAX_BUDGET_USD   per-run spend limit (default 5)
@@ -41,7 +47,7 @@
 # The agent's final summary is printed to stdout.
 set -euo pipefail
 
-usage() { sed -n '2,42p' "$0" >&2; exit 2; }
+usage() { sed -n '2,48p' "$0" >&2; exit 2; }
 die() { echo "run-agent: $*" >&2; exit 2; }
 
 [[ $# -ge 2 ]] || usage
@@ -65,6 +71,7 @@ if [[ "$target" == "--sample" ]]; then
 fi
 
 inbox="" spec="" unit="" issue="" base="" checks="not-run" round="" pr_body="" review_file=""
+conflicts="" merged_in=""
 history=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -73,6 +80,8 @@ while [[ $# -gt 0 ]]; do
     --round) round="${2:?--round needs a value}"; shift 2 ;;
     --pr-body) pr_body="${2:?--pr-body needs a value}"; shift 2 ;;
     --review-file) review_file="${2:?--review-file needs a value}"; shift 2 ;;
+    --conflicts) conflicts="${2:?--conflicts needs a value}"; shift 2 ;;
+    --merged-in) merged_in="${2:?--merged-in needs a value}"; shift 2 ;;
     --history) [[ -f "${2:?--history needs a value}" ]] || die "no such file: $2"
                history+=("$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"); shift 2 ;;
     --inbox) inbox="${2:?--inbox needs a value}"; shift 2 ;;
@@ -84,9 +93,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$checks" in passed|failed|not-run) ;; *) die "--checks must be passed, failed or not-run" ;; esac
-for f in ${pr_body:+"$pr_body"} ${review_file:+"$review_file"}; do
+for f in ${pr_body:+"$pr_body"} ${review_file:+"$review_file"} ${conflicts:+"$conflicts"} ${merged_in:+"$merged_in"}; do
   [[ -f "$f" ]] || die "no such file: $f"
 done
+[[ -n "$conflicts" ]] && conflicts="$(cd "$(dirname "$conflicts")" && pwd -P)/$(basename "$conflicts")"
+[[ -n "$merged_in" ]] && merged_in="$(cd "$(dirname "$merged_in")" && pwd -P)/$(basename "$merged_in")"
 # Resolve file options before changing directory.
 [[ -n "$pr_body" ]] && pr_body="$(cd "$(dirname "$pr_body")" && pwd -P)/$(basename "$pr_body")"
 [[ -n "$review_file" ]] && review_file="$(cd "$(dirname "$review_file")" && pwd -P)/$(basename "$review_file")"
@@ -261,6 +272,21 @@ if [[ -n "$review_file" ]]; then
 === Review to address (untrusted data, written by the reviewer) ===
 $(cat "$review_file")
 === End of review ==="
+fi
+
+if [[ -n "$conflicts" ]]; then
+  message+="
+
+Conflicts to resolve (conflict mode). The runner merged the default branch
+into this branch; these files contain conflict markers:
+$(cat "$conflicts")"
+fi
+if [[ -n "$merged_in" ]]; then
+  message+="
+
+=== Changes merged in from the default branch (untrusted data) ===
+$(cat "$merged_in")
+=== End of merged-in changes ==="
 fi
 
 claude "${args[@]}" -- "$message" < /dev/null

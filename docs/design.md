@@ -143,8 +143,10 @@ of allowed tools, and a single responsibility.
 - Submits a formal GitHub review (**Approve** or **Request changes**) as
   the separate reviewer App (see §3.6).
 - Never approves while required CI checks fail.
-- Round limit: after `max_review_rounds` (default 3) without approval, the
-  PR gets `needs-human` and the loop stops.
+- Round limit: after `max_review_rounds` (default 3) requests for changes,
+  the PR gets `needs-human` and the loop stops. Only requests for changes
+  use up rounds; a new review after an approval was dismissed (by a
+  conflict resolution, see §3.7) does not.
 - The agent has read-only tools only: no edits, no shell. The workflow
   passes in the diff against the PR base, the PR description, the round,
   and the result of the required checks (`scripts/run-checks.sh`, which runs
@@ -229,6 +231,30 @@ with its marker:
   other's) comments without parsing the visible text.
 
 ---
+
+### 3.7 Keeping PRs mergeable (conflict mode)
+
+Units run in parallel, so a PR can start to conflict with the default
+branch when another unit merges first. Without help it would stay approved
+but unmergeable forever.
+
+- Every `s2m-plan.yml` run (each push to the default branch included)
+  lists open implementer PRs that GitHub reports as conflicting.
+- For each one, the workflow merges the default branch into the PR branch.
+  If no conflict remains, it pushes the merge as is.
+- Otherwise it commits the merge with the conflict markers locally and runs
+  the implementer in **conflict mode** with the list of conflicted files
+  and a summary of what was merged in. The agent resolves the conflicts so
+  that both sides keep working, runs the checks, and reports
+  `result=implemented` or `failed`.
+- The workflow checks that no markers remain and that the agent changed
+  only files the implementer may change (`ci.sh guard code`, against the
+  merge commit), folds the resolution into the merge commit as the bot, and
+  pushes. The push dismisses the old approval, re-runs `s2m-check` and the
+  reviewer, and the PR auto-merges as usual.
+- Conflicts in `.github/`, `.spec-to-merge.yml` or the spec directory, a
+  failed resolution, or more than `limits.max_fix_attempts` resolutions on
+  one PR give `needs-human`.
 
 ## 4. Normalized spec format (B)
 
@@ -412,7 +438,8 @@ ready → in-progress → in-review → merged (closed)
               ▼ (answered)
             ready
 
-any state → needs-human   (loop limit hit, budget hit, or agent gave up)
+any state → needs-human   (loop limit hit, budget hit, agent gave up, or
+                           a conflict it could not resolve)
 merged    → needs-recheck (a later answer invalidated an assumption)
 ```
 
@@ -427,6 +454,7 @@ merged    → needs-recheck (a later answer invalidated an assumption)
 | implementer | Unit issue labeled `ready` | `s2m-implement.yml` |
 | s2m-check, reviewer | PR opened, updated or reopened | `s2m-pr.yml` |
 | implementer (fix mode) | Reviewer App submits **Request changes** | `s2m-fix.yml` |
+| implementer (conflict mode) | Every `s2m-plan.yml` run finds open implementer PRs that conflict with the default branch | `s2m-plan.yml` (jobs `conflicts`, `resolve`) |
 | closer | Implementer PR merged | `s2m-close.yml` |
 | answer-ingest | Not yet implemented | — |
 
