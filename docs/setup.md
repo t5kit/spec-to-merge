@@ -15,14 +15,19 @@ Create each App from its manifest in [`github-apps/`](../github-apps/):
 
 1. Open **Settings → Developer settings → GitHub Apps → New GitHub App** for
    your account or organization.
-2. Copy the name, description and permissions from
-   [`spec-to-merge-bot.json`](../github-apps/spec-to-merge-bot.json). Leave
-   webhooks off. Pick a unique name, for example `your-org-s2m-bot`.
-3. Create it, note the **App ID** and the **slug** (the name in the App's
-   URL), and generate a **private key**.
-4. Repeat with
+2. Copy the name, description, homepage URL and repository permissions from
+   [`spec-to-merge-bot.json`](../github-apps/spec-to-merge-bot.json). Pick a
+   unique name, for example `your-org-s2m-bot`. Leave the callback URL
+   empty, **uncheck Webhook → Active**, and choose **Only on this account**.
+3. Create it. Note the **App ID** and the **slug**: the last part of the
+   App's settings URL, `github.com/settings/apps/<slug>`.
+4. Open **Credentials → Key pairs** (on older screens, **Private keys** at
+   the bottom of **General**) and generate a private key. A `.pem` file is
+   downloaded. Do not use **Client secrets**.
+5. Open **Install App** and install it on the target repository only
+   (**Only select repositories**).
+6. Repeat with
    [`spec-to-merge-reviewer.json`](../github-apps/spec-to-merge-reviewer.json).
-5. Install both Apps on the target repository only.
 
 The reviewer App has no write access to contents, so it cannot change code
 or merge, even if a review is misled by text in a pull request.
@@ -41,6 +46,19 @@ In the target repository, **Settings → Secrets and variables → Actions**:
 | Variable | `S2M_BOT_APP_SLUG` | Bot App slug |
 | Variable | `S2M_REVIEWER_APP_SLUG` | Reviewer App slug |
 
+With the GitHub CLI, keep the private keys out of your shell history and
+your repositories:
+
+```sh
+gh secret set S2M_BOT_PRIVATE_KEY      -R your-org/your-repo < path/to/bot.private-key.pem
+gh secret set S2M_REVIEWER_PRIVATE_KEY -R your-org/your-repo < path/to/reviewer.private-key.pem
+gh secret set ANTHROPIC_API_KEY        -R your-org/your-repo   # prompts for the value
+```
+
+The `.pem` files are not needed after this; you can generate new keys at
+any time. Never commit them. Prefer a dedicated API key with a short
+expiry and a workspace spend limit.
+
 ## 3. Add the config and the workflow
 
 1. Create `.spec-to-merge.yml` at the repository root. Start from
@@ -56,6 +74,10 @@ In the target repository, **Settings → Secrets and variables → Actions**:
 ## 4. Protect the default branch
 
 In **Settings → General**, enable **Allow auto-merge**.
+
+Branch protection and auto-merge on private repositories need a paid
+GitHub plan; on a free plan, test with a public repository that holds only
+fictional documents.
 
 In **Settings → Branches** (or Rulesets), for the default branch:
 

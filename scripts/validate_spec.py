@@ -8,13 +8,16 @@ Checks (docs/design.md §4):
     question `affects`;
   - sources.yml, plan.yml and feedback.yml (when present) are valid and
     consistent: unique unit keys, existing parents and dependencies, no
-    dependency cycles, criteria cite a requirement of their unit, every
-    active requirement is planned or listed as unplanned.
+    dependency cycles, criteria cite a requirement of their unit;
+  - with --coverage: every active requirement is in a planned unit or
+    listed as unplanned. Only issue-planner and the plan workflow pass it:
+    right after spec-normalizer adds requirements, they are not planned
+    yet, and that is not an error.
 
 Agents run this before finishing, the sample runner runs it after every
 agent, and the workflow runs it as a required check on spec PRs.
 
-Usage: validate_spec.py <spec-dir>
+Usage: validate_spec.py <spec-dir> [--coverage]
 Exit status 0 when the spec is valid, 1 otherwise (problems on stdout).
 """
 import glob
@@ -95,7 +98,7 @@ def load_kind(spec, kind):
     return out
 
 
-def check_plan(spec, reqs, questions):
+def check_plan(spec, reqs, questions, coverage):
     path = os.path.join(spec, "plan.yml")
     if not os.path.exists(path):
         return
@@ -147,7 +150,8 @@ def check_plan(spec, reqs, questions):
 
     for k in by_key:
         visit(k, [])
-    # coverage
+    if not coverage:
+        return
     planned = {r for k, u in by_key.items()
                if u.get("status") == "planned" and k not in parents
                for r in as_list(u.get("requirements"))}
@@ -160,9 +164,12 @@ def check_plan(spec, reqs, questions):
 
 
 def main():
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    coverage = "--coverage" in args
+    args = [a for a in args if a != "--coverage"]
+    if len(args) != 1 or args[0].startswith("-"):
         sys.exit(__doc__)
-    spec = sys.argv[1].rstrip("/")
+    spec = args[0].rstrip("/")
     if not os.path.isdir(spec):
         sys.exit(f"validate_spec: no such directory: {spec}")
 
@@ -218,7 +225,7 @@ def main():
             if len(ids) != len(set(ids)):
                 problem(fb_path, "feedback ids are not unique")
 
-    check_plan(spec, reqs, questions)
+    check_plan(spec, reqs, questions, coverage)
 
     if problems:
         print(f"{len(problems)} problem(s) in {spec}:")

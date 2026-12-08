@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.ref }}
           fetch-depth: 0
@@ -68,7 +68,7 @@ jobs:
       - name: Bot token
         id: bot
         if: steps.cfg.outputs.run == 'true'
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.S2M_BOT_APP_ID }}
           private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
@@ -107,7 +107,7 @@ jobs:
       - name: Fresh bot token
         id: bot2
         if: steps.run.outputs.result != ''
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.S2M_BOT_APP_ID }}
           private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}

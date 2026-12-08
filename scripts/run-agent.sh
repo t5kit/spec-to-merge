@@ -141,6 +141,8 @@ inbox="${inbox%/}"
 spec="${spec%/}"
 
 validate_cmd="python3 $root/scripts/validate_spec.py $spec"
+# Only issue-planner must leave every requirement planned (see validate_spec.py).
+[[ "$agent" == "issue-planner" ]] && validate_cmd+=" --coverage"
 uses_validate="" uses_commands=""
 
 tools=() allow=() deny=()

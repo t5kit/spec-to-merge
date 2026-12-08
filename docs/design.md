@@ -435,6 +435,11 @@ implementer) are approved by the reviewer App without an LLM when they come
 from the bot App, touch only the spec directory, and pass `s2m-check`
 (which runs `validate_spec.py`). GitHub then auto-merges them.
 
+`validate_spec.py` checks plan coverage (every active requirement is in a
+planned unit or listed as unplanned) only with `--coverage`, which
+issue-planner and `s2m-plan.yml` pass. Requirements that spec-normalizer
+just added are not planned yet, so every other step skips that check.
+
 ---|---|
 | spec-normalizer | Schedule, a push to the inbox location, or new open entries in `spec/feedback.yml` |
 | answer-ingest | Issue/Discussion comment webhook, and a schedule as a fallback (Slack) |
