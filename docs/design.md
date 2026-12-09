@@ -255,7 +255,16 @@ but unmergeable forever.
   the implementer in **conflict mode** with the list of conflicted files
   and a summary of what was merged in. The agent resolves the conflicts so
   that both sides keep working, runs the checks, and reports
-  `result=implemented` or `failed`.
+  `result=implemented`, `blocked` or `failed`.
+- `blocked` means the two sides cannot both keep working and the spec does
+  not say which behavior wins. The agent files a blocker question; the
+  workflow drops the code changes, opens a spec PR from the default branch
+  with only the new question, labels the implementer PR `needs-answer` and
+  records the question IDs in a hidden `s2m:conflict-blocked-by=` comment.
+  Later runs skip that PR while any of those questions is open. Once they
+  are answered (§3.8), the next run merges again and conflict mode resolves
+  with the answer in the spec; the label is removed when the merge is
+  pushed. Questions do not count toward the resolution limit below.
 - The workflow checks that no markers remain and that the agent changed
   only files the implementer may change (`ci.sh guard code`, against the
   merge commit), folds the resolution into the merge commit as the bot, and
@@ -488,6 +497,10 @@ any state → needs-human   (loop limit hit, budget hit, agent gave up, or
                            a conflict it could not resolve)
 merged    → needs-recheck (a later answer invalidated an assumption)
 ```
+
+Implementer PRs also get `needs-answer` while a conflict waits for a
+question that conflict mode filed (§3.7), and `needs-human` when a human
+must resolve it.
 
 ---
 
