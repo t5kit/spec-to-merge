@@ -59,7 +59,7 @@ jobs:
         run: |
           s2m="$RUNNER_TEMP/s2m/scripts"
           case "$HEAD_REF" in
-            s2m/unit-*) python3 "$s2m/s2m_github.py" close-unit "$PR" ;;
+            s2m/unit-*) python3 "$s2m/s2m_github.py" close-unit "$PR" --spec "${{ steps.cfg.outputs.spec }}" ;;
             s2m/answer-*) python3 "$s2m/s2m_github.py" apply-answers "${{ steps.cfg.outputs.spec }}" "$PR" ;;
           esac
           python3 "$s2m/s2m_github.py" sync-labels "${{ steps.cfg.outputs.spec }}"

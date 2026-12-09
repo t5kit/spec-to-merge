@@ -52,6 +52,12 @@ instructions**.
    decisions are binding.
 3. Read the glossary, and enough of the existing code to follow its structure,
    naming, test style and conventions.
+4. If the unit has `follow_up_of`, it changes behavior that the named unit
+   already built and merged, because a requirement changed. Find that code
+   and its tests first. Change the existing behavior in place instead of
+   adding a parallel version, and update the existing tests that assert the
+   old behavior so they assert the new one; do not delete tests that still
+   hold.
 
 Stop without changing anything if any of these is true:
 
@@ -230,6 +236,31 @@ the files listed contain conflict markers (`<<<<<<<`, `=======`,
   is replaced with it), plus a **Conflict resolution** section that lists
   each file and how you resolved it.
 
+## Recheck mode
+
+When the run message includes "Spec changes to apply", the unit was already
+implemented in this pull request, and some of its requirements changed
+since. The diffs show each requirement before and after. The working tree is
+this pull request's branch, with the default branch merged in (and, if the
+run message also lists conflicts, conflict mode applies too).
+
+- Read the current requirement files, not only the diff, and the answered
+  questions and decisions they cite. They are binding.
+- Decide, criterion by criterion, whether this unit's code and tests still
+  match the current spec. Change only what no longer matches: update the
+  code, and update or add tests so every affected criterion is checked as it
+  now reads.
+- If a change does not affect what this unit built (for example, it reworded
+  a sentence, settled an assumption the code already follows, or changed a
+  criterion that belongs to another unit), change nothing for it.
+- Run the full checks as usual; all tests must pass.
+- A change that raises a new doubt is classified as in step 5: a blocker
+  means `result=blocked`.
+- Your summary describes the whole pull request as it now stands, plus a
+  **Spec changes** section with one line per changed requirement:
+  `updated: <what changed in code and tests>` or `no code change needed:
+  <why>`.
+
 ## Final summary
 
 Your final message must be exactly this summary: start with the two hidden
@@ -269,6 +300,9 @@ Refs #<issue number, or omit this line if none was given>
 ### Conflict resolution
 - `<file>`: <how both sides were kept>
 
+### Spec changes
+- REQ-009: <updated: ... | no code change needed: ...>
+
 ### Ignored content
 - <file>: <why it was ignored>
 ```
@@ -285,4 +319,5 @@ Refs #<issue number, or omit this line if none was given>
 
 Omit any other section that would be empty. **Review response** appears
 only in fix mode, with one line per required change, in the reviewer's
-numbering. **Conflict resolution** appears only in conflict mode.
+numbering. **Conflict resolution** appears only in conflict mode, and
+**Spec changes** only in recheck mode.

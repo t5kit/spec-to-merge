@@ -120,6 +120,35 @@ feedback:
   if the requirement has changed since and the problem is new.
 - Only add entries; never edit or delete existing ones.
 
+## Merged units to recheck
+
+When the run message includes "Merged units to recheck", the listed units
+were implemented and merged before some of their requirements changed. The
+diffs show each requirement before and after. Their code no longer
+necessarily matches the spec.
+
+- **Do not edit a merged unit.** Its `acceptance_criteria` record what was
+  built. The only exception: remove a `superseded` or `removed` requirement
+  (and its criteria) from it, as step 2 says.
+- For each listed unit, decide whether its code must change:
+  - **Yes**: add a **follow-up unit** with `follow_up_of: <merged unit
+    key>`. Its `requirements` are the changed ones that affect the merged
+    unit (a follow-up may also list a `superseded` or `removed` requirement
+    when its job is to take out what was built for it). Its
+    `acceptance_criteria` are the changed criteria as they now read, each
+    citing its requirement. Its `summary` says what changes: what the
+    merged unit does now, and what it must do instead. Add `depends_on`
+    only for unmerged units it really needs.
+  - **No**: the change does not affect what that unit built (it rewords a
+    sentence, settles an assumption the unit already follows, or changes a
+    criterion that belongs to another, unmerged unit; update that unit as
+    step 2 says). Add no unit.
+- One follow-up per merged unit per run. If an open follow-up of the same
+  merged unit already exists in `plan.yml` and is not merged yet, update its
+  criteria instead of adding another.
+- List every listed unit under **Recheck** in your summary, with the
+  follow-up key or the reason none is needed.
+
 ## Doubts while planning
 
 Planning can raise doubts the spec does not answer, such as an unknown
@@ -184,7 +213,8 @@ github: ""                 # filled in by the workflow once posted
    `key` and `issue` value. Then:
    - requirement unchanged and still covered: leave the unit as it is;
    - requirement's acceptance criteria changed: update the unit's
-     `acceptance_criteria` to match;
+     `acceptance_criteria` to match, unless the unit is listed under
+     "Merged units to recheck" (see that section);
    - new `active` requirement: add units for it;
    - requirement now `superseded` or `removed`: if a unit covered only that
      requirement, set the unit's `status: cancelled`; otherwise remove the
@@ -205,6 +235,7 @@ units:
     status: planned            # planned | cancelled
     requirements: [REQ-009]
     parent: null               # key of the parent unit, or null
+    follow_up_of: null         # key of a merged unit this one updates, or null
     depends_on: [U-002]        # keys of units that must be merged first
     blocked_by: []             # question IDs filed by issue-planner
     summary: >
@@ -250,7 +281,10 @@ cannot:
 - every acceptance criterion of every planned requirement is covered;
 - every acceptance criterion in `plan.yml` cites a requirement listed in its
   unit;
-- every `blocked_by` question exists;
+- every `blocked_by` question exists, and every `follow_up_of` names an
+  existing unit;
+- no merged unit listed under "Merged units to recheck" was edited, except
+  to remove superseded or removed requirements;
 - every new feedback entry names an existing requirement and does not
   repeat an `open` or `declined` entry;
 - nothing was written outside `plan.yml`, `feedback.yml` and new question
@@ -283,6 +317,10 @@ section if it would be empty.
 
 ### Spec feedback
 - FB-001 (REQ-002, partial-blocker): <one line>
+
+### Recheck
+- U-004: follow-up U-031
+- U-007: no follow-up needed — <reason>
 
 ### Ignored content
 - <file>: <why it was ignored>

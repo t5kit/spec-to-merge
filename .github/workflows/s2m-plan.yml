@@ -23,6 +23,9 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -39,8 +42,25 @@ jobs:
         id: cfg
         run: '"$RUNNER_TEMP/s2m/scripts/ci.sh" setup'
 
-      # Plan when requirements, questions or decisions changed (or on a
-      # manual run); otherwise only refresh labels.
+      # Requirements that changed meaning in this push, and the units that
+      # were already merged or have work in progress on them (design §8).
+      # Merged units flagged earlier but never followed up are found again
+      # here, so a lost run heals itself on the next push or schedule.
+      - name: Find units to recheck
+        id: recheck
+        if: steps.cfg.outputs.run == 'true' && hashFiles(format('{0}/plan.yml', steps.cfg.outputs.spec)) != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          python3 "$RUNNER_TEMP/s2m/scripts/s2m_github.py" recheck-scan \
+            "${{ steps.cfg.outputs.spec }}" "${BEFORE:-}" "$RUNNER_TEMP/recheck" > "$RUNNER_TEMP/recheck.out"
+          cat "$RUNNER_TEMP/recheck.out"
+          sed -n 's/^merged=\([0-9]*\).*/merged=\1/p' "$RUNNER_TEMP/recheck.out" >> "$GITHUB_OUTPUT"
+
+      # Plan when requirements, questions or decisions changed, when merged
+      # units need a recheck (or on a manual run); otherwise only refresh
+      # labels.
       - name: Anything to plan?
         id: pre
         if: steps.cfg.outputs.run == 'true'
@@ -62,6 +82,7 @@ jobs:
                 | grep -qE 'in no planned unit|still in a planned unit'; then
             needed=true
           fi
+          if [ "${{ steps.recheck.outputs.merged || '0' }}" != 0 ]; then needed=true; fi
           if [ ! -d "${{ steps.cfg.outputs.spec }}/requirements" ]; then needed=false; fi
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
 
@@ -71,7 +92,9 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           S2M_MAX_BUDGET_USD: ${{ steps.cfg.outputs.budget }}
         run: |
-          "$RUNNER_TEMP/s2m/scripts/run-agent.sh" issue-planner . > "$RUNNER_TEMP/summary.md"
+          recheck=()
+          [ "${{ steps.recheck.outputs.merged || '0' }}" != 0 ] && recheck=(--recheck "$RUNNER_TEMP/recheck/planner.md")
+          "$RUNNER_TEMP/s2m/scripts/run-agent.sh" issue-planner . ${recheck[@]+"${recheck[@]}"} > "$RUNNER_TEMP/summary.md"
           cat "$RUNNER_TEMP/summary.md"
 
       - name: Validate and check changes
@@ -107,6 +130,27 @@ jobs:
           python3 "$s2m/validate_spec.py" "$spec" --coverage
           "$s2m/ci.sh" open-pr "s2m/plan-${{ github.run_id }}" \
             "🗂️ Update plan" "$RUNNER_TEMP/summary.md" "${{ steps.cfg.outputs.prefix }}spec"
+
+      # After the plan PR is open, so that s2m-resolve.yml (started by the
+      # label) waits for it before updating open PRs.
+      - name: Mark units to recheck
+        if: always() && steps.recheck.outcome == 'success' && steps.bot.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: |
+          python3 "$RUNNER_TEMP/s2m/scripts/s2m_github.py" ensure-labels
+          python3 "$RUNNER_TEMP/s2m/scripts/s2m_github.py" recheck-mark "$RUNNER_TEMP/recheck"
+
+      # After the plan PR: tell merged units about their follow-up, or clear
+      # `needs-recheck` where issue-planner found nothing to change.
+      - name: Link follow-ups
+        if: steps.recheck.outputs.merged != '' && steps.recheck.outputs.merged != '0' && steps.bot.outputs.token != ''
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+        run: |
+          [ -s "$RUNNER_TEMP/summary.md" ] || { echo "issue-planner wrote no summary; leaving the labels for the next run."; exit 0; }
+          python3 "$RUNNER_TEMP/s2m/scripts/s2m_github.py" recheck-followups \
+            "${{ steps.cfg.outputs.spec }}" "$RUNNER_TEMP/recheck" "$RUNNER_TEMP/summary.md"
 
       # Labels follow the plan on the default branch plus the state of the
       # issues; a plan PR still open is picked up after it merges.

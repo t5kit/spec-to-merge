@@ -233,7 +233,8 @@ body. It reads `result`, `question` and `changed` from the second line.
 - `changed` lists the requirements whose meaning changed because an
   assumption was replaced or a requirement was removed. Leave it empty
   (`changed=`) when the answer only removed blockers or confirmed
-  assumptions.
+  assumptions. It is for people reading the PR; the workflow finds
+  changed requirements by itself.
 - For `unclear`, replace **Answer** and **Applied to** with a
   **Follow-up** section holding the follow-up question, written to the
   people who answered.

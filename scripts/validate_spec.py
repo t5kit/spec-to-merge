@@ -120,6 +120,9 @@ def check_plan(spec, reqs, questions, coverage):
         for ref in as_list(u.get("depends_on")) + ([u["parent"]] if u.get("parent") else []):
             if ref not in by_key:
                 problem(where, f"refers to unknown unit {ref}")
+        fu = u.get("follow_up_of")
+        if fu is not None and (fu not in by_key or fu == key):
+            problem(where, f"follow_up_of refers to unknown unit {fu}")
         for q in as_list(u.get("blocked_by")):
             if q not in questions:
                 problem(where, f"blocked_by unknown question {q}")
@@ -157,11 +160,16 @@ def check_plan(spec, reqs, questions, coverage):
     planned = {r for k, u in by_key.items()
                if u.get("status") == "planned" and k not in parents
                for r in as_list(u.get("requirements"))}
+    # A follow-up may cite a superseded or removed requirement: its job can be
+    # to take out what an earlier unit built for it.
+    planned_not_followup = {r for k, u in by_key.items()
+                            if u.get("status") == "planned" and k not in parents and not u.get("follow_up_of")
+                            for r in as_list(u.get("requirements"))}
     unplanned = {x.get("requirement") for x in as_list(plan.get("unplanned")) if isinstance(x, dict)}
     for rid, (fm, _) in reqs.items():
         if fm.get("status") == "active" and rid not in planned | unplanned:
             problem(path, f"active requirement {rid} is in no planned unit and not unplanned")
-        if fm.get("status") in ("superseded", "removed") and rid in planned:
+        if fm.get("status") in ("superseded", "removed") and rid in planned_not_followup:
             problem(path, f"{fm.get('status')} requirement {rid} is still in a planned unit")
 
 

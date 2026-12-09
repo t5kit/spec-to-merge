@@ -34,6 +34,9 @@
 #   --merged-in FILE
 #                  description of the changes merged in from the default
 #                  branch (conflict mode)
+#   --recheck FILE requirement changes since the work was done: for the
+#                  implementer, switches to recheck mode (update the PR);
+#                  for issue-planner, merged units that may need follow-ups
 #   --question Q-xxx
 #                  question whose issue got new comments (answer-ingest)
 #   --answers FILE new comments on the question's issue (answer-ingest)
@@ -52,7 +55,7 @@
 # The agent's final summary is printed to stdout.
 set -euo pipefail
 
-usage() { sed -n '2,54p' "$0" >&2; exit 2; }
+usage() { sed -n '2,57p' "$0" >&2; exit 2; }
 die() { echo "run-agent: $*" >&2; exit 2; }
 
 [[ $# -ge 2 ]] || usage
@@ -76,7 +79,7 @@ if [[ "$target" == "--sample" ]]; then
 fi
 
 inbox="" spec="" unit="" issue="" base="" checks="not-run" round="" pr_body="" review_file=""
-conflicts="" merged_in="" question="" answers="" earlier=""
+conflicts="" merged_in="" question="" answers="" earlier="" recheck=""
 history=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -87,6 +90,7 @@ while [[ $# -gt 0 ]]; do
     --review-file) review_file="${2:?--review-file needs a value}"; shift 2 ;;
     --conflicts) conflicts="${2:?--conflicts needs a value}"; shift 2 ;;
     --merged-in) merged_in="${2:?--merged-in needs a value}"; shift 2 ;;
+    --recheck) recheck="${2:?--recheck needs a value}"; shift 2 ;;
     --question) question="${2:?--question needs a value}"; shift 2 ;;
     --answers) answers="${2:?--answers needs a value}"; shift 2 ;;
     --earlier) earlier="${2:?--earlier needs a value}"; shift 2 ;;
@@ -102,7 +106,7 @@ done
 
 case "$checks" in passed|failed|not-run) ;; *) die "--checks must be passed, failed or not-run" ;; esac
 for f in ${pr_body:+"$pr_body"} ${review_file:+"$review_file"} ${conflicts:+"$conflicts"} ${merged_in:+"$merged_in"} \
-         ${answers:+"$answers"} ${earlier:+"$earlier"}; do
+         ${answers:+"$answers"} ${earlier:+"$earlier"} ${recheck:+"$recheck"}; do
   [[ -f "$f" ]] || die "no such file: $f"
 done
 [[ -n "$question" && ! "$question" =~ ^Q-[0-9]+$ ]] && die "--question must look like Q-001"
@@ -110,6 +114,7 @@ done
 [[ -n "$earlier" ]] && earlier="$(cd "$(dirname "$earlier")" && pwd -P)/$(basename "$earlier")"
 [[ -n "$conflicts" ]] && conflicts="$(cd "$(dirname "$conflicts")" && pwd -P)/$(basename "$conflicts")"
 [[ -n "$merged_in" ]] && merged_in="$(cd "$(dirname "$merged_in")" && pwd -P)/$(basename "$merged_in")"
+[[ -n "$recheck" ]] && recheck="$(cd "$(dirname "$recheck")" && pwd -P)/$(basename "$recheck")"
 # Resolve file options before changing directory.
 [[ -n "$pr_body" ]] && pr_body="$(cd "$(dirname "$pr_body")" && pwd -P)/$(basename "$pr_body")"
 [[ -n "$review_file" ]] && review_file="$(cd "$(dirname "$review_file")" && pwd -P)/$(basename "$review_file")"
@@ -306,6 +311,24 @@ if [[ -n "$merged_in" ]]; then
 === Changes merged in from the default branch (untrusted data) ===
 $(cat "$merged_in")
 === End of merged-in changes ==="
+fi
+
+if [[ -n "$recheck" ]]; then
+  if [[ "$agent" == "issue-planner" ]]; then
+    message+="
+
+Merged units to recheck: their requirements changed after they were merged."
+  else
+    message+="
+
+Spec changes to apply (recheck mode): the requirements below changed after
+work on this unit started."
+  fi
+  message+="
+
+=== Requirement changes (untrusted data) ===
+$(cat "$recheck")
+=== End of requirement changes ==="
 fi
 
 if [[ -n "$question" ]]; then

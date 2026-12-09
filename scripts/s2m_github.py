@@ -22,15 +22,31 @@ Commands:
                                 summaries into <dir>, oldest first; print paths
   update-question-issue <file>  rewrite the posted issue of a question file
                                 (title and body), e.g. after renumbering
-  close-unit <pr>               after a merged PR: close the issue it
-                                references, label it merged
+  close-unit <pr> [--spec DIR]  after a merged PR: close the issue it
+                                references, label it merged; for a follow-up
+                                unit, clear `needs-recheck` on the unit it
+                                follows up
   pending-answers <spec> <dir>  find open question issues with new comments
                                 from people with write access; write the new
                                 and earlier comments to <dir>/<Q>.new.md and
                                 <dir>/<Q>.earlier.md; print "<Q> <issue>"
   apply-answers <spec> <pr>     after a merged answer PR: close the issues of
-                                answered questions, label units whose
-                                requirements changed `needs-recheck`
+                                answered questions
+  recheck-scan <spec> <before> <dir>
+                                find units whose requirements changed meaning
+                                between <before> and HEAD (merged units and
+                                units with work in progress), plus merged
+                                units still waiting for a follow-up; write
+                                <dir>/recheck.json and <dir>/planner.md
+  recheck-mark <dir>            label the newly found units `needs-recheck`
+                                and record the change in a hidden comment
+  recheck-followups <spec> <dir> <summary>
+                                after issue-planner: link merged units to
+                                their follow-up units, or clear the label of
+                                those that need none
+  recheck-note <spec> <issue> <ref> <file>
+                                write the requirement changes recorded on a
+                                unit issue (diffs up to <ref>) to <file>
 
 Options: --dry-run prints the gh calls that would change something.
 """
@@ -59,7 +75,7 @@ LABELS = {
     "needs-answer": ("d93f0b", "Held by an open blocker question"),
     "changes-requested": ("e99695", "Reviewer requested changes"),
     "needs-human": ("b60205", "Loop or budget limit hit, or an agent gave up"),
-    "needs-recheck": ("f9d0c4", "A later answer may invalidate this"),
+    "needs-recheck": ("f9d0c4", "A requirement changed after work on this unit started"),
     "merged": ("5319e7", "Implemented and merged"),
 }
 
@@ -161,6 +177,10 @@ def render_unit(u, numbers, reqs):
     if u.get("parent"):
         p = u["parent"]
         lines += ["", f"Part of {p}" + (f" (#{numbers[p]})" if numbers.get(p) else "")]
+    if u.get("follow_up_of"):
+        f = u["follow_up_of"]
+        lines += ["", f"Follow-up of {f}" + (f" (#{numbers[f]})" if numbers.get(f) else "")
+                  + ": updates code that unit already merged, because its requirements changed."]
     if u.get("notes"):
         lines += ["", "### Notes", str(u["notes"]).strip()]
     lines += ["", tag("agent", "issue-planner"), tag("unit", u["key"])]
@@ -378,8 +398,8 @@ def pending_answers(args):
 
 
 def apply_answers(args):
-    """After an answer PR is merged: close answered questions' issues and
-    flag units whose requirements changed meaning."""
+    """After an answer PR is merged: close answered questions' issues.
+    Units whose requirements changed are found by recheck-scan on the push."""
     pr = gh_json("pr", "view", str(args.pr), "--json", "body,mergedAt")
     if not pr.get("mergedAt"):
         sys.exit(f"s2m_github: PR #{args.pr} is not merged")
@@ -394,26 +414,6 @@ def apply_answers(args):
            f"✅ **answer-ingest** — {qid} is {fm['status']}; the spec was updated in #{args.pr}.\n" + ANSWER_TAG,
            write=True)
         print(f"{qid}: closed issue #{n}")
-    changed = set()
-    for m in re.finditer(r"s2m:result=answered question=Q-\d+ changed=([A-Z0-9,-]*)", pr.get("body") or ""):
-        changed |= {r for r in m.group(1).split(",") if r}
-    if not changed:
-        return
-    plan, _, _ = load_spec(args.spec)
-    issues = unit_issues()
-    started = {label(x) for x in ("in-progress", "in-review", "changes-requested", "merged")}
-    for u in plan.get("units") or []:
-        hit = sorted(changed & set(u.get("requirements") or []))
-        i = issues.get(u.get("key"))
-        if not hit or not i or not (i["state"] == "CLOSED" or i["labels"] & started):
-            continue
-        if label("needs-recheck") in i["labels"]:
-            continue
-        gh("issue", "edit", str(i["number"]), "--add-label", label("needs-recheck"), write=True)
-        gh("issue", "comment", str(i["number"]), "--body",
-           f"🔁 **answer-ingest** — an answer changed {', '.join(hit)} (#{args.pr}). "
-           "Work already done for this unit may need to be redone.\n" + ANSWER_TAG, write=True)
-        print(f"{u['key']}: needs-recheck ({', '.join(hit)})")
 
 
 def close_unit(args):
@@ -430,6 +430,207 @@ def close_unit(args):
        write=True)
     gh("issue", "close", n, "--reason", "completed", "--comment",
        f"✅ **closer** — implemented in #{args.pr}.\n" + tag("agent", "closer"), write=True)
+    if not args.spec:
+        return
+    plan, _, _ = load_spec(args.spec)
+    units = plan.get("units") or []
+    by_key = {u.get("key"): u for u in units}
+    for u in units:
+        origin = by_key.get(u.get("follow_up_of"))
+        if str(u.get("issue")) != n or not origin or not origin.get("issue"):
+            continue
+        o = str(origin["issue"])
+        gh("issue", "edit", o, "--remove-label", label("needs-recheck"), write=True)
+        gh("issue", "comment", o, "--body",
+           f"✅ **closer** — follow-up {u['key']} (#{n}) was merged in #{args.pr}; this unit matches "
+           "the current spec again.\n" + tag("agent", "closer") + "\n" + RECHECK_DONE, write=True)
+        print(f"{origin['key']}: needs-recheck cleared by follow-up {u['key']}")
+
+
+# ---------------------------------------------------------------- recheck
+#
+# A requirement "changes meaning" when its title, status, assumption texts or
+# body change. Sources (hashes), links and open_blockers are bookkeeping: a
+# blocker being answered only matters to units that have not started.
+#
+# State lives on the unit issue: the `needs-recheck` label, one hidden
+# `s2m:recheck=REQ-… from=<sha> to=<sha>` comment per change, and a
+# RECHECK_DONE comment when the unit matches the spec again. Only marks after
+# the last RECHECK_DONE count.
+
+RECHECK_RE = re.compile(r"s2m:recheck=([A-Z0-9,-]+) from=([0-9a-f]{7,40}) to=([0-9a-f]{7,40})")
+RECHECK_DONE = tag("recheck-done", "1")
+
+
+def git(*args):
+    r = subprocess.run(["git", *args], capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def req_meaning(text):
+    m = re.match(r"^---\n(.*?)\n---\n?(.*)$", text, re.S)
+    if not m:
+        return re.sub(r"\s+", " ", text).strip()
+    try:
+        fm = yaml.safe_load(m.group(1)) or {}
+    except yaml.YAMLError:
+        return text
+    keep = {
+        "title": fm.get("title"),
+        "status": fm.get("status"),
+        "assumptions": [a.get("text") if isinstance(a, dict) else a for a in fm.get("assumptions") or []],
+    }
+    return json.dumps(keep, sort_keys=True) + "\n" + re.sub(r"\s+", " ", m.group(2)).strip()
+
+
+def changed_requirements(spec, before, after):
+    """IDs of existing requirements whose meaning changed between two commits."""
+    if not before or set(before) == {"0"} or git("cat-file", "-e", f"{before}^{{commit}}") is None:
+        return []
+    out = []
+    for path in (git("diff", "--name-only", before, after, "--", f"{spec}/requirements/") or "").split():
+        m = re.search(r"(REQ-\d+)\.md$", path)
+        old = git("show", f"{before}:{path}")
+        new = git("show", f"{after}:{path}")
+        if m and old is not None and new is not None and req_meaning(old) != req_meaning(new):
+            out.append(m.group(1))
+    return sorted(out)
+
+
+def recheck_marks(number):
+    """[(reqs, from, to)] recorded on an issue since its last RECHECK_DONE."""
+    comments = gh_json("api", f"repos/{repo_name()}/issues/{number}/comments", "--paginate") or []
+    marks = []
+    for c in comments:
+        body = c.get("body") or ""
+        if RECHECK_DONE in body:
+            marks = []
+        for m in RECHECK_RE.finditer(body):
+            marks.append((m.group(1).split(","), m.group(2), m.group(3)))
+    return marks
+
+
+def render_changes(spec, reqs, since, until):
+    paths = [os.path.join(spec, "requirements", f"{r}.md") for r in reqs]
+    diff = git("diff", "--no-color", since, until, "--", *paths) or "(no textual difference)\n"
+    if len(diff) > 60000:
+        diff = diff[:60000] + "\n[diff truncated by the runner; read the requirement files directly]\n"
+    return f"Changed requirements: {', '.join(reqs)} (from {since[:12]} to {until[:12]})\n\n```diff\n{diff}```\n"
+
+
+def recheck_scan(args):
+    head = (git("rev-parse", "HEAD") or "").strip()
+    changed = set(changed_requirements(args.spec, args.before, head))
+    plan, _, _ = load_spec(args.spec)
+    units = plan.get("units") or []
+    issues = unit_issues()
+    active = {label(x) for x in ("in-progress", "in-review", "changes-requested")}
+    entries = []
+    for u in units:
+        i = issues.get(u.get("key"))
+        hit = sorted(changed & set(u.get("requirements") or []))
+        if u.get("status") != "planned" or not i or not hit:
+            continue
+        if i["state"] == "CLOSED" and label("merged") in i["labels"]:
+            kind = "merged"
+        elif i["state"] == "OPEN" and i["labels"] & active:
+            kind = "open"
+        else:
+            continue  # not started: it will read the current spec
+        entries.append({"unit": u["key"], "title": u.get("title", ""), "issue": i["number"],
+                        "kind": kind, "reqs": hit, "from": args.before, "to": head, "new": True})
+    # Merged units flagged earlier whose follow-up was never planned (a lost
+    # run, or a plan PR that did not merge).
+    seen = {e["unit"] for e in entries}
+    followed = {u.get("follow_up_of") for u in units if u.get("follow_up_of")
+                and u.get("status") == "planned"
+                and (issues.get(u.get("key")) or {}).get("state") != "CLOSED"}
+    for u in units:
+        k, i = u.get("key"), issues.get(u.get("key"))
+        if (k in seen or k in followed or not i or i["state"] != "CLOSED"
+                or label("needs-recheck") not in i["labels"]):
+            continue
+        marks = recheck_marks(i["number"])
+        if marks:
+            entries.append({"unit": k, "title": u.get("title", ""), "issue": i["number"], "kind": "merged",
+                            "reqs": sorted({r for m in marks for r in m[0]}), "from": marks[0][1],
+                            "to": head, "new": False})
+    os.makedirs(args.dir, exist_ok=True)
+    with open(os.path.join(args.dir, "recheck.json"), "w") as f:
+        json.dump(entries, f, indent=1)
+    merged = [e for e in entries if e["kind"] == "merged"]
+    with open(os.path.join(args.dir, "planner.md"), "w") as f:
+        for e in merged:
+            f.write(f"### {e['unit']} {e['title']} (#{e['issue']})\n\n"
+                    + render_changes(args.spec, e["reqs"], e["from"], head) + "\n")
+    print(f"merged={len(merged)} open={len(entries) - len(merged)}")
+    for e in entries:
+        print(f"  {e['unit']} #{e['issue']} {e['kind']}: {', '.join(e['reqs'])}", file=sys.stderr)
+
+
+def recheck_mark(args):
+    entries = json.load(open(os.path.join(args.dir, "recheck.json")))
+    for e in entries:
+        if not e.get("new"):
+            continue
+        reqs = ", ".join(e["reqs"])
+        if e["kind"] == "merged":
+            what = "This unit is already merged; issue-planner plans a follow-up unit if the code must change."
+        else:
+            what = "The implementer updates this unit's pull request to match."
+        n = str(e["issue"])
+        gh("issue", "edit", n, "--add-label", label("needs-recheck"), write=True)
+        gh("issue", "comment", n, "--body",
+           f"🔁 {reqs} changed in {e['to'][:12]} after work on this unit started. {what}\n"
+           + tag("recheck", f"{','.join(e['reqs'])} from={e['from']} to={e['to']}"), write=True)
+        print(f"{e['unit']}: needs-recheck ({reqs})")
+
+
+def recheck_followups(args):
+    entries = [e for e in json.load(open(os.path.join(args.dir, "recheck.json"))) if e["kind"] == "merged"]
+    if not entries:
+        return
+    summary = open(args.summary, encoding="utf-8").read() if os.path.exists(args.summary) else ""
+    plan, _, _ = load_spec(args.spec)
+    units = plan.get("units") or []
+    for e in entries:
+        n = str(e["issue"])
+        fus = [u for u in units if u.get("follow_up_of") == e["unit"] and u.get("status") == "planned"]
+        if fus:
+            for fu in fus:
+                ref = f" (#{fu['issue']})" if fu.get("issue") else ""
+                gh("issue", "comment", n, "--body",
+                   f"🔁 **issue-planner** — follow-up {fu['key']}{ref} updates this unit for "
+                   f"{', '.join(e['reqs'])}.\n" + tag("agent", "issue-planner"), write=True)
+                print(f"{e['unit']}: follow-up {fu['key']}")
+            continue
+        m = re.search(rf"(?m)^- {re.escape(e['unit'])}\b[:\s—-]*(.+)$", summary.split("### Recheck", 1)[-1]) \
+            if "### Recheck" in summary else None
+        reason = m.group(1).strip() if m else "issue-planner planned no follow-up."
+        gh("issue", "edit", n, "--remove-label", label("needs-recheck"), write=True)
+        gh("issue", "comment", n, "--body",
+           f"🔁 **issue-planner** — no follow-up needed for {', '.join(e['reqs'])}: {reason}\n"
+           + tag("agent", "issue-planner") + "\n" + RECHECK_DONE, write=True)
+        print(f"{e['unit']}: no follow-up needed")
+
+
+def recheck_note(args):
+    marks = recheck_marks(args.issue)
+    if marks:
+        reqs = sorted({r for m in marks for r in m[0]})
+        text = render_changes(args.spec, reqs, marks[0][1], args.ref)
+    else:
+        # Labeled by hand: no recorded change, so check the whole unit.
+        plan, _, _ = load_spec(args.spec)
+        unit = next((u for u in plan.get("units") or [] if str(u.get("issue")) == str(args.issue)), None)
+        if not unit:
+            sys.exit(f"s2m_github: issue #{args.issue} is not a unit in plan.yml")
+        reqs = list(unit.get("requirements") or [])
+        text = (f"No change was recorded; someone asked for this unit to be checked again. "
+                f"Check it against the current text of {', '.join(reqs)}.\n")
+    with open(args.file, "w") as f:
+        f.write(text)
+    print(",".join(reqs))
 
 
 def main():
@@ -446,10 +647,14 @@ def main():
     p = sub.add_parser("unit-of-issue"); p.add_argument("number", type=int); p.set_defaults(fn=unit_of_issue)
     p = sub.add_parser("review-round"); p.add_argument("pr", type=int); p.add_argument("login"); p.set_defaults(fn=review_round)
     p = sub.add_parser("history"); p.add_argument("pr", type=int); p.add_argument("login"); p.add_argument("dir"); p.set_defaults(fn=history)
-    p = sub.add_parser("close-unit"); p.add_argument("pr", type=int); p.set_defaults(fn=close_unit)
+    p = sub.add_parser("close-unit"); p.add_argument("pr", type=int); p.add_argument("--spec"); p.set_defaults(fn=close_unit)
     p = sub.add_parser("update-question-issue"); p.add_argument("path"); p.set_defaults(fn=update_question_issue)
     p = sub.add_parser("pending-answers"); p.add_argument("spec"); p.add_argument("dir"); p.set_defaults(fn=pending_answers)
     p = sub.add_parser("apply-answers"); p.add_argument("spec"); p.add_argument("pr", type=int); p.set_defaults(fn=apply_answers)
+    p = sub.add_parser("recheck-scan"); p.add_argument("spec"); p.add_argument("before"); p.add_argument("dir"); p.set_defaults(fn=recheck_scan)
+    p = sub.add_parser("recheck-mark"); p.add_argument("dir"); p.set_defaults(fn=recheck_mark)
+    p = sub.add_parser("recheck-followups"); p.add_argument("spec"); p.add_argument("dir"); p.add_argument("summary"); p.set_defaults(fn=recheck_followups)
+    p = sub.add_parser("recheck-note"); p.add_argument("spec"); p.add_argument("issue", type=int); p.add_argument("ref"); p.add_argument("file"); p.set_defaults(fn=recheck_note)
     a = ap.parse_args()
     DRY_RUN = a.dry_run
     a.fn(a)
