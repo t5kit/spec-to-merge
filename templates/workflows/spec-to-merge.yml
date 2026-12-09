@@ -39,6 +39,8 @@ permissions:
 
 jobs:
   s2m:
+    # @main follows the latest changes; a release tag (for example @v0.1.0)
+    # pins the whole pipeline to that version.
     uses: t5kit/spec-to-merge/.github/workflows/s2m.yml@main
     # with:
     #   label-prefix: "s2m:"
