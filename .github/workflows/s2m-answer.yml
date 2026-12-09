@@ -114,7 +114,8 @@ jobs:
         if: steps.find.outputs.any == 'true'
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.S2M_BOT_APP_ID }}
+          # The App ID works here too; the action treats both the same.
+          client-id: ${{ secrets.S2M_BOT_APP_ID }}
           private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
 
       - name: Open the spec PR

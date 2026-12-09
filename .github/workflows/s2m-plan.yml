@@ -87,7 +87,8 @@ jobs:
         if: steps.cfg.outputs.run == 'true' && hashFiles(format('{0}/plan.yml', steps.cfg.outputs.spec)) != ''
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.S2M_BOT_APP_ID }}
+          # The App ID works here too; the action treats both the same.
+          client-id: ${{ secrets.S2M_BOT_APP_ID }}
           private-key: ${{ secrets.S2M_BOT_PRIVATE_KEY }}
 
       - name: Post questions, sync issues and open the plan PR
