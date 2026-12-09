@@ -339,7 +339,8 @@ jobs:
         run: |
           {
             echo "<!-- s2m:agent=implementer -->"
-            echo "<!-- s2m:conflicts -->"
+            # Not s2m:conflicts: a handover is not a resolution attempt.
+            echo "<!-- s2m:conflict-handover -->"
             echo "🔀 This pull request conflicts with the default branch and could not be updated automatically. A human needs to resolve it."
             echo
             [ -f "$RUNNER_TEMP/summary.md" ] && cat "$RUNNER_TEMP/summary.md"
