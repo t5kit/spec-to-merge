@@ -72,7 +72,9 @@ expiry and a workspace spend limit.
    the only commands the implementer can run, and `check` defines what
    "checks passed" means.
 2. Copy [templates/workflows/spec-to-merge.yml](../templates/workflows/spec-to-merge.yml)
-   to `.github/workflows/spec-to-merge.yml`.
+   to `.github/workflows/spec-to-merge.yml`. It only forwards events to the
+   pipeline's entry point, so later spec-to-merge versions do not need a
+   new copy. If you set `labels.prefix`, set `label-prefix` in it too.
 3. Copy [templates/spec/](../templates/spec/) to `spec/` (or the `spec_dir`
    you configured), and create an `inbox/` directory.
 
@@ -87,9 +89,14 @@ fictional documents.
 In **Settings → Branches** (or Rulesets), for the default branch:
 
 - Require a pull request before merging, with **1 approving review**.
-- Require status checks to pass: add **`pr / s2m-check`** (it appears after
-  the first pull request runs).
-- Do not allow bypassing the above, so no agent can merge around them.
+- Require status checks to pass: add **`s2m / pr / s2m-check`** (it appears
+  after the first pull request runs).
+- Do not let the Apps bypass the above, so no agent can merge around them.
+  Optionally add **Repository admin** to the bypass list with **For pull
+  requests only**: an admin (or a coding assistant working as one) can then
+  merge pull requests the agents never review, such as changes to
+  `.github/`, with `gh pr merge --admin`. Apps are never repository admins,
+  and direct pushes stay blocked.
 
 The bot App cannot approve its own pull requests; the reviewer App (or a
 human) provides the approval.

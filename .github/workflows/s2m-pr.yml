@@ -2,7 +2,7 @@
 #
 #   s2m-check     runs on every PR, with no secrets: validates the spec and,
 #                 if code changed, runs commands.setup + commands.check.
-#                 Make "<caller job> / s2m-check" a required status check.
+#                 Make "s2m / pr / s2m-check" a required status check.
 #   spec-approve  approves bot spec PRs that only touch the spec directory
 #                 and passed s2m-check (as the reviewer App, no LLM).
 #   review        runs the reviewer agent on implementer PRs and submits a

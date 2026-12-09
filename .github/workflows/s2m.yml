@@ -1,0 +1,110 @@
+# The single entry point. A project's caller workflow
+# (templates/workflows/spec-to-merge.yml) subscribes to every event the
+# pipeline needs and calls only this file; this file decides which stages
+# run. New stages and triggers are added here, so projects never have to
+# change their caller to get them.
+#
+# Status checks are named "<caller job> / <job here> / <job inside>", for
+# example "s2m / pr / s2m-check".
+name: s2m
+
+on:
+  workflow_call:
+    inputs:
+      tools-repository:
+        type: string
+        default: t5kit/spec-to-merge
+      tools-ref:
+        type: string
+        default: main
+      label-prefix:
+        description: labels.prefix from .spec-to-merge.yml
+        type: string
+        default: "s2m:"
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  normalize:
+    if: contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-normalize.yml@main
+    with:
+      tools-repository: ${{ inputs.tools-repository }}
+      tools-ref: ${{ inputs.tools-ref }}
+    secrets: inherit
+
+  plan:
+    if: contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-plan.yml@main
+    with:
+      tools-repository: ${{ inputs.tools-repository }}
+      tools-ref: ${{ inputs.tools-ref }}
+    secrets: inherit
+
+  # Also on the in-review label: GitHub runs no pull_request workflows for a
+  # PR that conflicts when it is opened (design §3.7).
+  resolve:
+    if: >-
+      contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) ||
+      (github.event_name == 'issues' && github.event.action == 'labeled' &&
+       github.event.label.name == format('{0}in-review', inputs.label-prefix))
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-resolve.yml@main
+    with:
+      tools-repository: ${{ inputs.tools-repository }}
+      tools-ref: ${{ inputs.tools-ref }}
+    secrets: inherit
+
+  answer:
+    if: >-
+      contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) ||
+      (github.event_name == 'issue_comment' && github.event.action == 'created' &&
+       !github.event.issue.pull_request &&
+       contains(github.event.issue.labels.*.name, format('{0}question', inputs.label-prefix)) &&
+       github.event.comment.user.type != 'Bot')
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-answer.yml@main
+    with:
+      tools-repository: ${{ inputs.tools-repository }}
+      tools-ref: ${{ inputs.tools-ref }}
+    secrets: inherit
+
+  implement:
+    if: >-
+      github.event_name == 'issues' && github.event.action == 'labeled' &&
+      github.event.label.name == format('{0}ready', inputs.label-prefix)
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-implement.yml@main
+    with:
+      tools-repository: ${{ inputs.tools-repository }}
+      tools-ref: ${{ inputs.tools-ref }}
+    secrets: inherit
+
+  pr:
+    if: >-
+      github.event_name == 'pull_request' &&
+      contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action)
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-pr.yml@main
+    with:
+      tools-repository: ${{ inputs.tools-repository }}
+      tools-ref: ${{ inputs.tools-ref }}
+      bot-app-slug: ${{ vars.S2M_BOT_APP_SLUG }}
+      reviewer-app-slug: ${{ vars.S2M_REVIEWER_APP_SLUG }}
+    secrets: inherit
+
+  fix:
+    if: github.event_name == 'pull_request_review' && github.event.action == 'submitted'
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-fix.yml@main
+    with:
+      tools-repository: ${{ inputs.tools-repository }}
+      tools-ref: ${{ inputs.tools-ref }}
+      reviewer-app-slug: ${{ vars.S2M_REVIEWER_APP_SLUG }}
+    secrets: inherit
+
+  close:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-close.yml@main
+    with:
+      tools-repository: ${{ inputs.tools-repository }}
+      tools-ref: ${{ inputs.tools-ref }}
+    secrets: inherit
