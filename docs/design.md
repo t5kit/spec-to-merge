@@ -595,6 +595,12 @@ just added are not planned yet, so every other step skips that check.
   `s2m:recheck-done` comment once the unit matches the spec again. A merged
   unit still labeled with no follow-up is offered to issue-planner again on
   the next run.
+- **Open questions about a changed requirement** (its ID is in the
+  question's `affects`) get a comment with the change, because the context
+  they were asked in may be out of date. The question stays open; an answer
+  that says the current spec already settles it closes it like any answer.
+  A hidden `s2m:question-changed=REQ-… to=<sha>` marker keeps a re-run
+  from posting the note twice, and answer-ingest reads the note as context.
 - Superseded requirements are kept (with `status: superseded`) so history
   stays readable.
 
