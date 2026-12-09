@@ -150,7 +150,7 @@ jobs:
       # guard below sees only what the agent changed.
       - name: Merge the default branch
         id: merge
-        if: steps.cfg.outputs.run == 'true' && steps.inputs.outputs.over != 'true'
+        if: steps.cfg.outputs.run == 'true'
         env:
           BASE: ${{ steps.cfg.outputs.base_branch }}
           SPEC: ${{ steps.cfg.outputs.spec }}
@@ -160,6 +160,13 @@ jobs:
           # Another run may have updated this PR already.
           if git merge-base --is-ancestor "origin/$BASE" HEAD; then
             echo "result=current" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The limit applies only when a merge is still needed, so a run that
+          # queued behind a successful resolution does not hand the PR over.
+          if [ "${{ steps.inputs.outputs.over }}" = true ]; then
+            echo "Too many resolutions on this PR." > "$RUNNER_TEMP/summary.md"
+            echo "result=human" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if git merge -q --no-edit "origin/$BASE"; then
@@ -256,6 +263,7 @@ jobs:
           BASE: ${{ steps.cfg.outputs.base_branch }}
           ISSUE: ${{ steps.inputs.outputs.issue }}
           RESULT: ${{ steps.merge.outputs.result }}
+          P: ${{ steps.cfg.outputs.prefix }}
         run: |
           s2m="$RUNNER_TEMP/s2m/scripts"
           python3 "$s2m/s2m_github.py" post-questions "${{ steps.cfg.outputs.spec }}"
@@ -328,7 +336,7 @@ jobs:
       - name: Hand over to a human
         if: >-
           always() && steps.bot.outputs.token != '' && (
-            steps.inputs.outputs.over == 'true' || steps.merge.outputs.result == 'human' ||
+            steps.merge.outputs.result == 'human' ||
             steps.run.outputs.result == 'failed' ||
             failure())
         env:
