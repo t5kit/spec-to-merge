@@ -504,9 +504,13 @@ merged    → needs-recheck (a later answer invalidated an assumption)
 | closer | Implementer PR merged; answer PR merged (close answered questions, `needs-recheck`) | `s2m-close.yml` |
 | answer-ingest | New comment on a question issue (not by a bot), push to the default branch, schedule, manual | `s2m-answer.yml` |
 
-All jobs run as GitHub Actions in the target repository. A single caller
-workflow (`templates/workflows/spec-to-merge.yml`) routes events to the
-reusable workflows in this repository. Every GitHub write goes through
+All jobs run as GitHub Actions in the target repository. The target's
+caller workflow (`templates/workflows/spec-to-merge.yml`) only subscribes to
+events and calls one entry point, `s2m.yml`, which decides which of the
+reusable workflows above run. New stages and triggers are added to
+`s2m.yml`, so targets never change their caller to get them; the caller's
+event list is the full set the pipeline may use. Status checks are named
+`s2m / <stage> / <job>`, so the required check is `s2m / pr / s2m-check`. Every GitHub write goes through
 `scripts/s2m_github.py` and `scripts/ci.sh`, never through an agent. Local
 runs (`scripts/run-agent.sh`, `scripts/run-sample.sh`) use the same prompts
 and are meant for development and debugging.
@@ -645,7 +649,7 @@ spec-to-merge/
 │   └── closer/
 ├── github-apps/              # manifests for the bot and reviewer GitHub Apps
 ├── templates/                # spec/ and caller-workflow templates for target repos
-├── .github/workflows/        # reusable workflows called by target repos (s2m-*.yml)
+├── .github/workflows/        # s2m.yml (entry point called by target repos) and the s2m-*.yml stages
 ├── scripts/                  # glue code (run-agent, run-sample, run-checks, validate_spec, ready_units, ...)
 └── examples/
     └── sample-project/       # fictional spec + inbox for testing and demos
