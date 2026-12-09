@@ -56,13 +56,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BOT: ${{ vars.S2M_BOT_APP_SLUG }}
           P: ${{ steps.cfg.outputs.prefix }}
+          SPEC: ${{ steps.cfg.outputs.spec }}
         run: |
           prs="$(gh pr list --state open --limit 100 --json number,headRefName,author,labels \
             --jq "[.[] | select((.headRefName | startswith(\"s2m/unit-\"))
                    and (.author.login == \"app/$BOT\" or .author.login == \"$BOT[bot]\")
                    and ([.labels[].name] | index(\"${P}needs-human\") | not)) | .number] | .[]")"
+          waiting="$(gh pr list --state open --limit 100 --label "${P}needs-answer" --json number -q '.[].number')"
           found=()
           for pr in $prs; do
+            # Held by questions filed in an earlier conflict run: go on only
+            # once none of them is open on the default branch.
+            if printf '%s\n' $waiting | grep -qx "$pr"; then
+              qs="$(gh pr view "$pr" --json comments -q '[.comments[].body | capture("s2m:conflict-blocked-by=(?<q>[Q0-9,-]+)").q] | last // ""')"
+              open=""
+              for q in ${qs//,/ }; do
+                grep -q '^status: open' "$SPEC/questions/$q.md" 2>/dev/null && open="$open $q"
+              done
+              if [ -n "$open" ]; then
+                echo "PR #$pr: waiting for$open"
+                continue
+              fi
+            fi
             state=UNKNOWN
             for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
               state="$(gh pr view "$pr" --json mergeable -q .mergeable)"
@@ -260,12 +275,61 @@ jobs:
             printf '<!-- s2m:agent=implementer -->\n<!-- s2m:conflicts -->\n🔀 Merged `%s` into this branch (no conflicts left after merging).\n' "$BASE" > "$RUNNER_TEMP/comment.md"
           fi
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
+          gh pr edit "$PR" --remove-label "${P}needs-answer" >/dev/null 2>&1 || true
+
+      # Blocked: the clash needs a product decision. Only the new questions
+      # are kept, as a spec PR from the default branch; this PR waits until
+      # they are answered (see "Find conflicting implementer PRs").
+      - name: Hold for an answer
+        id: hold
+        if: steps.run.outputs.result == 'blocked'
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          APP_SLUG: ${{ steps.bot.outputs.app-slug }}
+          S2M_AGENT: implementer
+          S2M_MERGE_METHOD: ${{ steps.cfg.outputs.merge_method }}
+          PR: ${{ matrix.pr }}
+          ISSUE: ${{ steps.inputs.outputs.issue }}
+          UNIT: ${{ steps.inputs.outputs.unit }}
+          BASE: ${{ steps.cfg.outputs.base_branch }}
+          SPEC: ${{ steps.cfg.outputs.spec }}
+          P: ${{ steps.cfg.outputs.prefix }}
+        run: |
+          s2m="$RUNNER_TEMP/s2m/scripts"
+          new="$({ git ls-files --others --exclude-standard -- "$SPEC/questions"
+                   git diff --name-only --diff-filter=A HEAD -- "$SPEC/questions"; } \
+                 | grep -E '/Q-[0-9]+\.md$' | sort -u || true)"
+          if [ -z "$new" ]; then
+            echo "The implementer reported blocked but filed no new question." >&2
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/new-questions"
+          for f in $new; do cp "$f" "$RUNNER_TEMP/new-questions/"; done
+          git reset -q --hard && git clean -qfd
+          git checkout -q --detach "origin/$BASE"
+          cp "$RUNNER_TEMP/new-questions/"*.md "$SPEC/questions/"
+          python3 "$s2m/validate_spec.py" "$SPEC"
+          python3 "$s2m/s2m_github.py" post-questions "$SPEC"
+          ids="$(ls "$RUNNER_TEMP/new-questions" | sed 's/\.md$//' | paste -sd, -)"
+          "$s2m/ci.sh" open-pr "s2m/spec-q-$UNIT-${{ github.run_id }}" \
+            "📝 Questions from implementer ($UNIT, conflict in #$PR)" "$RUNNER_TEMP/summary.md" "${P}spec" > /dev/null
+          {
+            echo "<!-- s2m:agent=implementer -->"
+            echo "<!-- s2m:conflict-blocked-by=$ids -->"
+            echo "🔀 Resolving the conflict with the default branch needs a decision the spec does not make. This pull request waits for ${ids//,/, }; once answered, the conflict is resolved again with the answer."
+            echo
+            cat "$RUNNER_TEMP/summary.md"
+          } > "$RUNNER_TEMP/comment.md"
+          gh pr edit "$PR" --add-label "${P}needs-answer"
+          gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
+          [ -n "$ISSUE" ] && gh issue comment "$ISSUE" --body "🔀 #$PR waits for ${ids//,/, } before its conflict can be resolved. <!-- s2m:agent=implementer -->"
+          true
 
       - name: Hand over to a human
         if: >-
           always() && steps.bot.outputs.token != '' && (
             steps.inputs.outputs.over == 'true' || steps.merge.outputs.result == 'human' ||
-            steps.run.outputs.result == 'blocked' || steps.run.outputs.result == 'failed' ||
+            steps.run.outputs.result == 'failed' ||
             failure())
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}

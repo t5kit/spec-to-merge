@@ -206,9 +206,20 @@ the files listed contain conflict markers (`<<<<<<<`, `=======`,
 - Keep all tests from both sides. Where both sides added tests to the same
   file, keep both sets.
 - Run the full checks. All tests must pass, and the same fix-attempt limit
-  applies. If you cannot make both sides work without changing what one of
-  them does, stop with `result=failed` and explain the clash; a human
-  decides.
+  applies.
+- If you cannot make both sides work without changing what one of them
+  does, and the spec does not say which behavior is right (for example,
+  what happens to records the other side added when this unit deletes
+  data), that is a **blocker**: file a question as described under
+  "Questions", with options for each way to settle the clash, set its
+  `affects` to the requirements of both sides, and stop with
+  `result=blocked`. The workflow keeps only the new question, holds this
+  pull request until the question is answered, and then runs conflict mode
+  again with the answer in the spec. Answered questions and decisions are
+  binding: if one already settles the clash, follow it instead of asking.
+- Stop with `result=failed` and explain the problem only for clashes that
+  are not a product decision (for example, tests that cannot be made to
+  pass); a human decides.
 - Do not edit files outside the conflicts unless the checks need it (for
   example, an import that moved).
 - If the run message says questions of this branch were renumbered, update
