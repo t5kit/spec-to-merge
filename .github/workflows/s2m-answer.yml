@@ -156,9 +156,9 @@ jobs:
                 if [ -n "$PR" ]; then
                   { cat "$a/$q.summary.md"; printf '\n\n📥 Applied in #%s. This issue closes when it is merged.\n' "$PR"; } > "$body"
                 else
-                  { echo "<!-- s2m:agent=answer-ingest -->"
-                    echo "📥 **answer-ingest** — the answer was understood, but the spec PR could not be opened. A human needs to look at the workflow run."; } > "$body"
-                  gh issue edit "$issue" --add-label "${P}needs-human"
+                  # No answer-ingest tag: the answer still counts as new, so
+                  # the next run tries again.
+                  echo "📥 **answer-ingest** — the answer was understood, but the spec PR could not be opened. It will be tried again on the next run." > "$body"
                 fi ;;
               unclear|none)
                 cp "$a/$q.summary.md" "$body" ;;

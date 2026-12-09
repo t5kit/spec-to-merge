@@ -167,7 +167,19 @@ cmd_open_pr() {
   commit_all "$title"
   git push -q origin "$branch"
   url="$(gh pr create --head "$branch" --title "$title" --body-file "$body" ${label:+--label "$label"})"
-  gh pr merge "$url" --auto "--${S2M_MERGE_METHOD:-squash}" >/dev/null
+  # Turning on auto-merge right after the PR is created sometimes fails with
+  # a transient GraphQL error, so try a few times before giving up. The PR
+  # exists either way, so its number is still printed.
+  local wait
+  for wait in 3 6 12 24 0; do
+    gh pr merge "$url" --auto "--${S2M_MERGE_METHOD:-squash}" >/dev/null && break
+    if [ "$wait" = 0 ]; then
+      echo "::warning::Could not turn on auto-merge for $url"
+      gh pr comment "$url" --body "Auto-merge could not be turned on for this PR. Turn it on, or merge it, by hand." >/dev/null || true
+      break
+    fi
+    sleep "$wait"
+  done
   basename "$url"
 }
 
