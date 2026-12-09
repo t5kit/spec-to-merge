@@ -158,6 +158,23 @@ changed (design §8):
 
 Both get the `needs-recheck` label until they match the spec again.
 
-## Not yet available
+## Getting notified
 
-- Slack notifications.
+spec-to-merge does not send chat messages. Everything that needs a person
+is a GitHub issue or pull request with a label (default prefix `s2m:`):
+
+| Label | Meaning |
+|---|---|
+| `s2m:question` | An agent asked a question. Blockers hold their work until answered. |
+| `s2m:needs-answer` | A unit or PR waits for an answer. |
+| `s2m:needs-human` | The pipeline stopped on this one: a loop or budget limit was hit, or an agent gave up. |
+
+Watch the repository on GitHub, or connect a chat integration that can
+filter by label. For example, with the GitHub app for Slack:
+
+```
+/github subscribe your-org/your-repo issues +label:"s2m:question"
+/github subscribe your-org/your-repo issues pulls +label:"s2m:needs-human"
+```
+
+Answer on GitHub; answers written elsewhere are not read.

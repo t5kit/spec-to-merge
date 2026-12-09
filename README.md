@@ -3,50 +3,89 @@
 From raw specification documents to merged pull requests, unattended.
 Agents ask instead of guessing, and every answer becomes part of the spec.
 
-> Status: early design. Nothing here is usable yet.
+> Status: experimental. The whole pipeline runs end to end on test
+> repositories, but expect rough edges. Try it on a repository that holds
+> only test documents first.
 
 ## How it works
 
-1. **spec-normalizer** turns raw documents (Markdown, Word, PDF, slides) into a
-   normalized, agent-friendly spec, and files questions where the source is unclear.
-2. **issue-planner** breaks the spec into GitHub issues with acceptance criteria.
-3. **implementer** opens a pull request per issue.
-4. **reviewer** reviews against the spec and acceptance criteria, with a bounded fix loop.
-5. **closer** merges approved PRs and closes the issue.
+You commit specification documents to an `inbox/` directory. A set of
+Claude Code agents, run by GitHub Actions, takes them from there:
 
-Ambiguity never blocks the whole pipeline: each doubt is classified as a
-*blocker*, an *assumption* or a *nit*, and only blockers hold their own piece of work.
+1. **spec-normalizer** turns the documents into a normalized spec in
+   `spec/`, and files a question as an issue wherever the source is unclear.
+2. **issue-planner** breaks the spec into units of work, one issue each,
+   with acceptance criteria and dependencies.
+3. **implementer** opens a pull request per unit.
+4. **reviewer** reviews it against the spec and the acceptance criteria,
+   with a bounded fix loop.
+5. GitHub auto-merges approved PRs whose checks pass, and **closer** closes
+   the issue so the next units can start.
 
+Ambiguity never blocks the whole pipeline. Each doubt is classified as a
+*blocker*, an *assumption* or a *nit*, and only blockers hold their own
+piece of work. You answer questions by commenting on the issue;
+**answer-ingest** folds the answer into the spec, and held work resumes.
+
+It also keeps going when things change:
+
+- PRs that conflict with the default branch are resolved by the
+  implementer (and turned into a question when the clash is a product
+  decision).
+- When a requirement changes after work started (an answer, a new version
+  of a document, or a spec edit), open PRs are updated and merged units get
+  follow-up units.
+
+Anything that hits a loop or budget limit is labeled `s2m:needs-human`.
 See [docs/design.md](docs/design.md) for the full design.
 
-## Try it
+## Try it locally
 
-Two ways to run an agent, kept apart on purpose:
+You need [Claude Code](https://claude.com/claude-code), git,
+Python 3 with PyYAML, and an Anthropic API key. Every run works on a copy
+of the fictional example, so nothing in this repository changes:
 
-- **Try the fictional example.** Nothing in this repository changes; the
-  example is copied to a temporary directory first.
+```sh
+scripts/run-agent.sh spec-normalizer --sample
+scripts/run-agent.sh issue-planner --sample   # runs spec-normalizer first
+scripts/run-agent.sh implementer --sample     # ...and implements one unit
+scripts/run-agent.sh reviewer --sample        # ...and runs the review loop
+scripts/run-agent.sh answer-ingest --sample   # normalize, plan, then apply fictional answers
+scripts/run-sample.sh conflict                # two units in parallel, merged, then conflict mode
+scripts/run-sample.sh recheck                 # change requirements after work started
+```
 
-  ```sh
-  scripts/run-agent.sh spec-normalizer --sample
-  scripts/run-agent.sh issue-planner --sample   # runs spec-normalizer first
-  scripts/run-agent.sh implementer --sample     # ...and implements one unit
-  scripts/run-agent.sh reviewer --sample        # ...and runs the review loop
-  scripts/run-agent.sh answer-ingest --sample   # normalize, plan, then apply fictional answers
-  scripts/run-sample.sh conflict                # two units in parallel, merged, then conflict mode
-  ```
+To try your own documents locally, put them in the `inbox/` of *your own*
+project repository and point the agent at it:
 
-- **Use your own specs.** Put your documents in the `inbox/` of *your own*
-  project repository and point the agent at it. Your specs, questions and
-  answers stay in that repository.
-
-  ```sh
-  scripts/run-agent.sh spec-normalizer ~/work/your-project
-  ```
+```sh
+scripts/run-agent.sh spec-normalizer ~/work/your-project
+```
 
 Never put real specifications in this repository. `run-agent.sh` refuses to
 run on any directory inside it.
 
-To run the pipeline on GitHub, see [docs/setup.md](docs/setup.md).
+## Run it on GitHub
+
+[docs/setup.md](docs/setup.md) walks through it: two GitHub Apps, a few
+secrets, a config file, one caller workflow and branch protection. Inputs
+are Markdown or text documents for now.
+
+spec-to-merge does not send chat messages. Questions and anything that
+needs a person are labeled issues and PRs, so GitHub notifications or a
+chat integration can watch them (see "Getting notified" in setup.md).
+
+## Safety
+
+- Agents treat documents, comments and answers as data, never as
+  instructions.
+- The implementer can only run the commands listed in your config.
+- Branch protection and a separate reviewer App mean no agent can merge
+  around the required check and review.
+- Review rounds, fix attempts and per-run spend are capped. Set
+  `paused: true` to stop everything.
+- The implementer runs project commands while its API key is in the
+  environment. Use a dedicated key with a spend limit.
 
 ## License
 

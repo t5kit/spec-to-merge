@@ -34,6 +34,9 @@ them all the way to merged, reviewed code in a GitHub repository.
 ### Non-goals (for now)
 
 - Deployment after merge.
+- Chat notifications (Slack, Teams, ...). Everything that needs a person
+  is a labeled GitHub issue or PR, so GitHub's own notifications and chat
+  integrations can watch it (see setup.md, "Getting notified").
 - Non-GitHub forges.
 - Replacing human product decisions. The pipeline asks; it does not decide
   things that change scope or design.
@@ -52,8 +55,8 @@ them all the way to merged, reviewed code in a GitHub repository.
                      back into spec  │                   ┌──────────┐
  ┌────────────┐                      │                   │   PRs    │
  │ Q&A        │ ─────────────────────┘                   └────┬─────┘
- │ GitHub +   │ ◀── questions from any agent                  │ review
- │ Slack      │                                               ▼
+ │ GitHub     │ ◀── questions from any agent                  │ review
+ │ issues     │                                               ▼
  └────────────┘                                   approve → merge → close issue
                                                   changes requested → fix (bounded)
 ```
@@ -88,8 +91,9 @@ of allowed tools, and a single responsibility.
   deterministic workflow step then posts new questions to GitHub (filling in
   each question file's `github` link) and opens a PR against the target repo
   with the spec changes, using the agent's final summary as the PR body. The
-  PR is **merged automatically** when its checks pass. A summary is posted to Slack
-  (requirements added/changed, assumptions made, open blockers).
+  PR is **merged automatically** when its checks pass. The PR body is the
+  agent's summary (requirements added/changed, assumptions made, open
+  blockers).
 
 ### 3.2 issue-planner (B → Issues)
 
@@ -464,9 +468,10 @@ APIs, security or external contracts is a blocker by default.
 
 - **GitHub is the source of truth.** Each question is a comment on an issue
   or a Discussion thread, mirrored to `spec/questions/Q-xxx.md`.
-- **Slack is for notification only.** A message links to the GitHub thread
-  and says who is expected to answer. Answers given in Slack are copied to
-  GitHub by the ingest job, so nothing lives only in Slack.
+- **Notifications are left to GitHub.** A question is an issue labeled
+  `question`, so people can watch it with GitHub's notifications or a chat
+  integration that filters by label. The pipeline posts nothing outside
+  GitHub, and answers are only read from GitHub.
 - Before filing, the agent searches existing questions to avoid duplicates.
 
 ### When an answer arrives
@@ -551,18 +556,6 @@ from the bot App, touch only the spec directory, and pass `s2m-check`
 planned unit or listed as unplanned) only with `--coverage`, which
 issue-planner and `s2m-plan.yml` pass. Requirements that spec-normalizer
 just added are not planned yet, so every other step skips that check.
-
----|---|
-| spec-normalizer | Schedule, a push to the inbox location, or new open entries in `spec/feedback.yml` |
-| answer-ingest | Issue/Discussion comment webhook, and a schedule as a fallback (Slack) |
-| issue-planner | Merge of a spec change |
-| implementer | Issue labeled `ready`; review with changes requested |
-| reviewer | PR opened or updated |
-| closer | PR merged |
-
-All jobs run as GitHub Actions in the target repository, calling Claude
-Code in headless mode. Local runs (e.g. from an editor) use the same
-prompts and are meant for development and debugging.
 
 ---
 
@@ -655,19 +648,12 @@ spec_dir: spec/
 labels:
   prefix: "s2m:"
 paused: false              # kill switch
-questions:
-  github: issues           # issues (discussions: not yet supported)
-  slack:
-    enabled: true
-    channel: "#your-channel"   # set per project
 limits:
   max_review_rounds: 3
   max_fix_attempts: 3
   per_run_budget_usd: 5    # passed to each agent run
-  daily_budget_usd: 50     # not enforced yet
 merge:
-  auto: true
-  method: squash
+  method: squash           # how implementer PRs are auto-merged
 commands:                  # the only commands implementer may run, exactly
   setup:                   # as listed (arguments may be appended)
     - npm ci
@@ -680,8 +666,8 @@ and lint commands for the project; anything listed can be run with any
 extra arguments. `check` commands define what "checks passed" means for the
 reviewer and for branch protection.
 
-Secrets (Anthropic API key, Slack token, and the ID and private key of
-each of the two GitHub Apps) are read
+Secrets (Anthropic API key, and the ID and private key of each of the
+two GitHub Apps) are read
 from the CI secret store via environment variables, never from this file.
 
 ---
@@ -720,7 +706,8 @@ spec-to-merge/
 3. **implementer** opening PRs (merge by hand at this stage).
 4. **reviewer** with the bounded fix loop.
 5. GitHub workflows for the agents above, auto-merge and **closer**.
-6. Answer ingest (done). Slack notifications are moved after step 7.
+6. Answer ingest (done). Chat notifications are left to GitHub's own
+   integrations (non-goal, §1).
 7. Source change detection and `needs-recheck` (done): open PRs are updated
    in recheck mode, merged units get follow-up units (§8).
 
