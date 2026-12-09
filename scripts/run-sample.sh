@@ -23,6 +23,14 @@
 # in conflict mode if the merge conflicts. It then checks for leftover
 # markers and runs the checks.
 #
+# recheck runs after spec-normalizer and issue-planner. It uses the
+# fictional inbox edits in the sample's changes.yml: it merges the unit of the
+# "merged" change (and what it depends on), implements the unit of the "open"
+# change on a branch (an open PR), edits the inbox, runs spec-normalizer,
+# then issue-planner with the merged unit to recheck (expect a follow-up
+# unit, which is implemented), and finally the implementer in recheck mode
+# on the open branch.
+#
 # answer-ingest runs after spec-normalizer and issue-planner. It answers
 # questions with the fictional comments in the sample's answers.yml, one run
 # per answer on the same copy, and reports each result against `expect`.
@@ -35,7 +43,7 @@ root="$(cd "$(dirname "$0")/.." && pwd -P)"
 last="${1:-${pipeline[${#pipeline[@]}-1]}}"
 
 agents=()
-if [[ "$last" == "answer-ingest" || "$last" == "conflict" ]]; then
+if [[ "$last" == "answer-ingest" || "$last" == "conflict" || "$last" == "recheck" ]]; then
   agents=(spec-normalizer issue-planner "$last")
 else
   for a in "${pipeline[@]}"; do
@@ -165,6 +173,109 @@ for a in "${agents[@]}"; do
       fi
       checks="$("$root/scripts/run-checks.sh" "$target" "$out/checks-conflict.log")"
       echo "run-sample: checks $checks (log: $out/checks-conflict.log)" >&2
+      ;;
+    recheck)
+      py="$root/scripts"
+      read -r merged_unit open_unit < <(python3 - "$target" <<'PY'
+import glob, os, re, sys, yaml
+t = sys.argv[1]
+changes = yaml.safe_load(open(os.path.join(t, "changes.yml")))["changes"]
+units = [u for u in yaml.safe_load(open(os.path.join(t, "spec/plan.yml")))["units"] if u.get("status") == "planned"]
+parents = {u.get("parent") for u in units if u.get("parent")}
+out = {}
+for ch in changes:
+    rid = next((os.path.basename(p)[:-3] for p in sorted(glob.glob(os.path.join(t, "spec/requirements/REQ-*.md")))
+                if re.search(ch["requirement"], open(p, encoding="utf-8").read())), None)
+    u = next((u for u in units if rid in (u.get("requirements") or []) and u["key"] not in parents), None)
+    if not u:
+        sys.exit(f"run-sample: no unit covers the requirement matching {ch['requirement']!r}")
+    out[ch["role"]] = u["key"]
+print(out["merged"], out["open"])
+PY
+)
+      echo "run-sample: merged unit $merged_unit, open unit $open_unit" >&2
+      # Everything the two units depend on, plus the merged unit itself.
+      need="$(python3 - "$target/spec/plan.yml" "$merged_unit" "$open_unit" <<'PY'
+import sys, yaml
+units = {u["key"]: u for u in yaml.safe_load(open(sys.argv[1]))["units"]}
+need, todo = set(), [sys.argv[2]] + list(units[sys.argv[3]].get("depends_on") or [])
+while todo:
+    k = todo.pop()
+    if k not in need:
+        need.add(k)
+        todo += units[k].get("depends_on") or []
+print(" ".join(sorted(need)))
+PY
+)"
+      done_units=""
+      for _ in 1 2 3 4 5 6; do
+        next=""
+        while IFS= read -r u; do
+          [[ " $need " == *" $u "* && ",$done_units," != *",$u,"* ]] && { next="$u"; break; }
+        done < <(python3 "$py/ready_units.py" "$target/spec" --done "$done_units")
+        [[ -n "$next" ]] || break
+        run implementer "implementer-$next" --unit "$next"
+        done_units="${done_units:+$done_units,}$next"
+      done
+      [[ ",$done_units," == *",$merged_unit,"* ]] || { echo "run-sample: could not reach $merged_unit" >&2; exit 1; }
+      main_branch="$(git -C "$target" rev-parse --abbrev-ref HEAD)"
+      git_c switch -q -c pr-open
+      run implementer "implementer-$open_unit" --unit "$open_unit"
+      git_c switch -q "$main_branch"
+
+      python3 - "$target" <<'PY'
+import os, sys, yaml
+t = sys.argv[1]
+for ch in yaml.safe_load(open(os.path.join(t, "changes.yml")))["changes"]:
+    path = os.path.join(t, ch["file"])
+    text = open(path, encoding="utf-8").read()
+    if ch["find"] not in text:
+        sys.exit(f"run-sample: {ch['find']!r} not found in {ch['file']}")
+    open(path, "w", encoding="utf-8").write(text.replace(ch["find"], ch["replace"]))
+PY
+      git_c commit -q -am "sample: inbox change"
+      before="$(git -C "$target" rev-parse HEAD)"
+      run spec-normalizer spec-normalizer-2
+      changed="$(cd "$target" && python3 -c "import sys; sys.path.insert(0, '$py'); import s2m_github as g; print(','.join(g.changed_requirements('spec', '$before', 'HEAD')))")"
+      echo "run-sample: requirements that changed meaning: ${changed:-none}" >&2
+      note() {  # note <unit> <until> <file>: the changes for one unit, as the workflow writes them
+        (cd "$target" && python3 - "$py" "$1" "$2" "$3" "$before" "$changed" <<'PY'
+import sys, yaml
+sys.path.insert(0, sys.argv[1])
+import s2m_github as g
+unit, until, path, before, changed = sys.argv[2:]
+u = next(u for u in yaml.safe_load(open("spec/plan.yml"))["units"] if u["key"] == unit)
+reqs = sorted(set(changed.split(",")) & set(u.get("requirements") or []))
+if not reqs:
+    sys.exit(f"run-sample: no changed requirement in {unit}")
+open(path, "w").write(f"### {unit} {u['title']}\n\n" + g.render_changes("spec", reqs, before, until))
+PY
+        )
+      }
+      note "$merged_unit" HEAD "$out/recheck-planner.md"
+      run issue-planner issue-planner-2 --recheck "$out/recheck-planner.md"
+      fu="$(python3 -c "import yaml; print(' '.join(u['key'] for u in yaml.safe_load(open('$target/spec/plan.yml'))['units'] if u.get('follow_up_of') == '$merged_unit'))")"
+      echo "run-sample: follow-up of $merged_unit: ${fu:-none}" >&2
+      for f in $fu; do
+        run implementer "implementer-$f" --unit "$f"
+        checks="$("$root/scripts/run-checks.sh" "$target" "$out/checks-$f.log")"
+        echo "run-sample: follow-up $f checks $checks (log: $out/checks-$f.log)" >&2
+      done
+
+      git_c switch -q pr-open
+      extra=()
+      if ! git_c merge -q --no-edit "$main_branch"; then
+        git -C "$target" diff --name-only --diff-filter=U > "$out/recheck-conflicts.txt"
+        { echo "Commits merged in:"; git -C "$target" log --oneline "HEAD..$main_branch"; } > "$out/recheck-merged-in.md"
+        git_c add -A
+        git_c commit -q --no-edit
+        extra=(--conflicts "$out/recheck-conflicts.txt" --merged-in "$out/recheck-merged-in.md")
+      fi
+      note "$open_unit" "$main_branch" "$out/recheck-open.md"
+      run implementer recheck --unit "$open_unit" --recheck "$out/recheck-open.md" ${extra[@]+"${extra[@]}"}
+      result="$(sed -n 's/.*s2m:result=\([a-z]*\).*/\1/p' "$out/recheck.md" | head -1)"
+      checks="$("$root/scripts/run-checks.sh" "$target" "$out/checks-recheck.log")"
+      echo "run-sample: recheck mode on $open_unit: result ${result:-missing}, checks $checks${extra[0]:+ (with conflicts)}" >&2
       ;;
     answer-ingest)
       # Write one comment file per answer whose pattern matches an open

@@ -112,6 +112,10 @@ of allowed tools, and a single responsibility.
 - Each run reconciles the existing plan with the current spec instead of
   starting over: unit keys and issue numbers are stable, units for removed
   requirements become `cancelled`.
+- Merged units are not edited when their requirements change. When the
+  workflow passes merged units to recheck (§8), issue-planner adds a
+  follow-up unit (`follow_up_of`) with the changed criteria, or says why
+  none is needed.
 
 ### 3.3 implementer (Issue → PR)
 
@@ -129,6 +133,9 @@ of allowed tools, and a single responsibility.
   deterministic workflow step commits (with the `S2M-Agent` trailer), pushes
   a branch and opens the PR for `implemented`, discards the changes and sets
   `needs-answer` for `blocked`, and sets `needs-human` for `failed`.
+- In **recheck mode** (§8) it updates an open PR after its requirements
+  changed, given the requirement diffs; for a follow-up unit it changes the
+  merged behavior in place and updates the tests that asserted it.
 - It can run only the commands listed under `commands.setup` and
   `commands.check` in the target repository's config (§10), plus file edits outside `spec/`, `.github/`
   and the config file. New question files and feedback entries are the only
@@ -295,10 +302,10 @@ but unmergeable forever.
   every bot spec PR, and auto-merged. Only one answer PR is open at a time,
   because answers touch the same requirements; its merge pushes to the
   default branch, which starts the next run.
-- After the merge: the issues of answered questions are closed, `ready`
-  labels are refreshed (held units start), and units that were already
-  started or merged on a requirement whose meaning changed get
-  `needs-recheck`. Redoing that work is roadmap step 7.
+- After the merge: the issues of answered questions are closed and `ready`
+  labels are refreshed (held units start). The merge is a push like any
+  other, so units already started or merged on a requirement whose meaning
+  changed are found and updated as §8 describes.
 - An answer that fails the checks (guard, validator, question not marked
   answered) is not applied; the question gets `needs-human`.
 
@@ -388,6 +395,7 @@ units:
     status: planned            # planned | cancelled
     requirements: [REQ-009]
     parent: null               # parent unit key; parents are never implemented directly
+    follow_up_of: null         # merged unit this one updates after a requirement changed (§8)
     depends_on: [U-002]        # units that must be merged first
     blocked_by: []             # questions filed by issue-planner
     summary: >
@@ -469,14 +477,15 @@ APIs, security or external contracts is a blocker by default.
 2. answer-ingest updates the question file and applies the answer to the
    affected requirements, in a spec PR that auto-merges. An unclear answer
    gets a follow-up question as a comment instead.
-3. If an answer replaces an assumption (or removes a requirement) that
-   already-started or merged units were built on, those unit issues get
-   `needs-recheck`. Picking them up again is roadmap step 7.
+3. If the answer changes the meaning of a requirement that started or
+   merged units were built on, those units are updated (§8): open PRs in
+   recheck mode, merged units through follow-up units.
 4. Held issues whose blockers are all answered become `ready`.
 
 To answer, comment on the question issue in plain words; choosing a
 numbered option ("1") is enough. To change an answer after it was applied,
-edit the spec through a normal PR (roadmap step 7 will handle this case).
+edit the spec through a normal PR; the change is picked up the same way
+(§8).
 
 ---
 
@@ -495,7 +504,12 @@ ready → in-progress → in-review → merged (closed)
 
 any state → needs-human   (loop limit hit, budget hit, agent gave up, or
                            a conflict it could not resolve)
-merged    → needs-recheck (a later answer invalidated an assumption)
+in-progress / in-review / changes-requested
+          → needs-recheck (a requirement changed) → the PR is updated in
+            recheck mode and reviewed again → label removed
+merged    → needs-recheck (a requirement changed) → a follow-up unit is
+            planned (label kept until it merges), or none is needed
+            (label removed)
 ```
 
 Implementer PRs also get `needs-answer` while a conflict waits for a
@@ -509,12 +523,12 @@ must resolve it.
 | Job | Trigger | Reusable workflow |
 |---|---|---|
 | spec-normalizer | Push to the default branch, schedule, manual; runs only if inbox hashes differ from `sources.yml` or `feedback.yml` has open entries, and no normalizer PR is open | `s2m-normalize.yml` |
-| issue-planner | Push that changes requirements, questions or decisions; manual; any run (push or schedule) that finds an active requirement in no unit, so a lost run heals itself. Every run also refreshes `ready` labels | `s2m-plan.yml` |
+| issue-planner | Push that changes requirements, questions or decisions; manual; any run (push or schedule) that finds an active requirement in no unit, or a merged unit labeled `needs-recheck` with no follow-up, so a lost run heals itself. Every run also finds units to recheck (§8) and refreshes `ready` labels | `s2m-plan.yml` |
 | implementer | Unit issue labeled `ready` | `s2m-implement.yml` |
 | s2m-check, reviewer | PR opened, updated or reopened | `s2m-pr.yml` |
 | implementer (fix mode) | Reviewer App submits **Request changes** | `s2m-fix.yml` |
-| implementer (conflict mode) | Push to the default branch, schedule, or a unit issue labeled `in-review`; open implementer PRs that conflict with the default branch | `s2m-resolve.yml` |
-| closer | Implementer PR merged; answer PR merged (close answered questions, `needs-recheck`) | `s2m-close.yml` |
+| implementer (conflict and recheck mode) | Push to the default branch, schedule, or a unit issue labeled `in-review` or `needs-recheck`; open implementer PRs that conflict with the default branch or whose unit is labeled `needs-recheck` | `s2m-resolve.yml` |
+| closer | Implementer PR merged (for a follow-up unit, also clears `needs-recheck` on the unit it follows up); answer PR merged (close answered questions) | `s2m-close.yml` |
 | answer-ingest | New comment on a question issue (not by a bot), push to the default branch, schedule, manual | `s2m-answer.yml` |
 
 All jobs run as GitHub Actions in the target repository. The target's
@@ -557,8 +571,37 @@ prompts and are meant for development and debugging.
 - Requirement → issue → PR links are explicit (`REQ-xxx` in issue bodies,
   `Refs #N` in PR bodies).
 - `spec/sources.yml` records the hash of every inbox file. When a source
-  changes, the normalizer diffs it, updates or supersedes the affected
-  requirements, and marks dependent open issues `needs-recheck`.
+  changes, the normalizer diffs it and updates or supersedes the affected
+  requirements.
+- **Requirement changes reach work already done.** Every run of
+  `s2m-plan.yml` on a push compares the requirement files before and after
+  it (`s2m_github.py recheck-scan`). A requirement *changed meaning* when
+  its title, status, assumption texts or body changed; sources, links and
+  `open_blockers` are bookkeeping. It does not matter where the change came
+  from: an answer, a new version of an inbox document, or a person editing
+  the spec.
+- Units on a changed requirement are handled by their state:
+  - **not started** (`ready`, `needs-answer`, no label): nothing to do; the
+    implementer reads the current spec when it starts.
+  - **work in progress** (`in-progress`, `in-review`, `changes-requested`):
+    the issue gets `needs-recheck`. `s2m-resolve.yml` merges the default
+    branch into the PR and runs the implementer in **recheck mode** with
+    the requirement diffs. It changes only what no longer matches (or
+    nothing, for a change that does not affect the unit); a push re-runs
+    checks and review. The label is then removed. While a plan PR is open,
+    this waits for it, so the PR is reviewed against the unit's updated
+    criteria.
+  - **merged**: the issue gets `needs-recheck`, and issue-planner gets the
+    diffs. It leaves the merged unit as built and adds a **follow-up unit**
+    (`follow_up_of`) with the changed criteria, implemented, reviewed and
+    merged like any unit; the closer then removes the label. If the change
+    does not affect what was built, issue-planner says why and the label
+    is removed.
+- The state lives on the unit issue: the label, one hidden
+  `s2m:recheck=REQ-… from=<sha> to=<sha>` comment per change, and an
+  `s2m:recheck-done` comment once the unit matches the spec again. A merged
+  unit still labeled with no follow-up is offered to issue-planner again on
+  the next run.
 - Superseded requirements are kept (with `status: superseded`) so history
   stays readable.
 
@@ -678,7 +721,8 @@ spec-to-merge/
 4. **reviewer** with the bounded fix loop.
 5. GitHub workflows for the agents above, auto-merge and **closer**.
 6. Answer ingest (done). Slack notifications are moved after step 7.
-7. Source change detection and `needs-recheck`.
+7. Source change detection and `needs-recheck` (done): open PRs are updated
+   in recheck mode, merged units get follow-up units (§8).
 
 Each phase ships with a run against `examples/sample-project`.
 

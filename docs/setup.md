@@ -144,7 +144,20 @@ gh workflow disable spec-to-merge.yml -R your-org/your-repo
 gh workflow enable  spec-to-merge.yml -R your-org/your-repo
 ```
 
+## Changing the spec after work started
+
+Requirements can change after units were built: through an answer, a new
+version of an inbox document, or a pull request that edits `spec/`. Every
+push to the default branch is checked for requirements whose meaning
+changed (design §8):
+
+- an open implementer PR on such a requirement is updated by the
+  implementer and reviewed again;
+- a merged unit gets a follow-up unit that changes the code, planned by
+  issue-planner and merged like any other unit.
+
+Both get the `needs-recheck` label until they match the spec again.
+
 ## Not yet available
 
 - Slack notifications.
-- Detecting changes to already-implemented requirements (`needs-recheck`).

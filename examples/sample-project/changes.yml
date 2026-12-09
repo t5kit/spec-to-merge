@@ -1,0 +1,18 @@
+# Fictional edits to the inbox documents, used by `scripts/run-sample.sh
+# recheck` to change requirements after units were built.
+#
+# requirement: regex that finds the affected requirement file (its text)
+# role:        merged = the unit is merged before the change (expect a
+#              follow-up unit); open = the unit's PR is still open (expect
+#              recheck mode to update it)
+changes:
+  - role: merged
+    requirement: "Hand tools, Ladders"
+    file: inbox/tool-library-overview.md
+    find: "(Garden, Power tools, Hand tools, Ladders, Other)"
+    replace: "(Garden, Power tools, Hand tools, Ladders, Cleaning, Other)"
+  - role: open
+    requirement: "sign-up form"
+    file: inbox/tool-library-overview.md
+    find: "To sign up you give your name, email address, phone number and home address."
+    replace: "To sign up you give your name, email address and home address. A phone number is optional."

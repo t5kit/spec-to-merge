@@ -1,13 +1,15 @@
-# Keeps implementer PRs mergeable (design §3.7): find open implementer PRs
-# that conflict with the default branch, merge the default branch into them,
-# and let the implementer resolve what is left. The push re-runs checks and
+# Keeps implementer PRs mergeable and up to date (design §3.7, §8): find open
+# implementer PRs that conflict with the default branch, or whose unit issue
+# is labeled `needs-recheck` because a requirement changed; merge the default
+# branch into them, and let the implementer resolve conflicts (conflict mode)
+# and apply the spec changes (recheck mode). A push re-runs checks and
 # review, and the PR auto-merges as usual.
 #
 # Runs on each push to the default branch, on the schedule, and when a unit
-# issue is labeled `in-review` (a new PR was opened). The last trigger
-# matters: GitHub runs no pull_request workflows for a PR that conflicts when
-# it is opened, so without it such a PR would wait with no checks and no
-# review.
+# issue is labeled `in-review` (a new PR was opened) or `needs-recheck`.
+# The in-review trigger matters: GitHub runs no pull_request workflows for a
+# PR that conflicts when it is opened, so without it such a PR would wait
+# with no checks and no review.
 name: s2m-resolve
 
 on:
@@ -49,7 +51,7 @@ jobs:
 
       # GitHub computes mergeability in the background after a push, so
       # "UNKNOWN" is retried for a while.
-      - name: Find conflicting implementer PRs
+      - name: Find implementer PRs to update
         id: find
         if: steps.cfg.outputs.run == 'true'
         env:
@@ -63,6 +65,9 @@ jobs:
                    and (.author.login == \"app/$BOT\" or .author.login == \"$BOT[bot]\")
                    and ([.labels[].name] | index(\"${P}needs-human\") | not)) | .number] | .[]")"
           waiting="$(gh pr list --state open --limit 100 --label "${P}needs-answer" --json number -q '.[].number')"
+          # A plan PR may still be updating the unit's criteria for the same
+          # change; its merge pushes and runs this again.
+          plan_open="$(gh pr list --state open --json headRefName -q '.[].headRefName' | grep -c '^s2m/plan-' || true)"
           found=()
           for pr in $prs; do
             # Held by questions filed in an earlier conflict run: go on only
@@ -77,6 +82,17 @@ jobs:
                 echo "PR #$pr: waiting for$open"
                 continue
               fi
+            fi
+            # A requirement of the unit changed after the PR was opened.
+            issue="$(gh pr view "$pr" --json body -q .body | sed -n 's/^Refs #\([0-9]*\).*/\1/p' | head -1)"
+            if [ -n "$issue" ] && gh issue view "$issue" --json labels -q '.labels[].name' | grep -qx "${P}needs-recheck"; then
+              if [ "$plan_open" != 0 ]; then
+                echo "PR #$pr: spec changed, waiting for the open plan PR"
+                continue
+              fi
+              echo "PR #$pr: spec changed (#$issue needs-recheck)"
+              found+=("$pr")
+              continue
             fi
             state=UNKNOWN
             for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
@@ -137,6 +153,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ matrix.pr }}
+          P: ${{ steps.cfg.outputs.prefix }}
+          SPEC: ${{ steps.cfg.outputs.spec }}
+          BASE: ${{ steps.cfg.outputs.base_branch }}
         run: |
           gh pr view "$PR" --json body -q .body > "$RUNNER_TEMP/pr-body.md"
           unit="$(sed -n 's/.*s2m:result=[a-z]* unit=\(U-[0-9]*\).*/\1/p' "$RUNNER_TEMP/pr-body.md" | head -1)"
@@ -144,7 +163,11 @@ jobs:
           attempts="$(gh pr view "$PR" --json comments -q '[.comments[] | select(.body | contains("s2m:conflicts"))] | length')"
           over=false
           [ "$attempts" -ge "${{ steps.cfg.outputs.max_fix }}" ] && over=true
-          { echo "unit=$unit"; echo "issue=$issue"; echo "over=$over"; } >> "$GITHUB_OUTPUT"
+          recheck=false
+          if [ -n "$issue" ] && gh issue view "$issue" --json labels -q '.labels[].name' | grep -qx "${P}needs-recheck"; then
+            python3 "$RUNNER_TEMP/s2m/scripts/s2m_github.py" recheck-note "$SPEC" "$issue" "origin/$BASE" "$RUNNER_TEMP/recheck.md" && recheck=true
+          fi
+          { echo "unit=$unit"; echo "issue=$issue"; echo "over=$over"; echo "recheck=$recheck"; } >> "$GITHUB_OUTPUT"
 
       # The merge commit keeps the conflict markers for now, so that the
       # guard below sees only what the agent changed.
@@ -212,18 +235,23 @@ jobs:
           git commit -q --no-edit
           echo "result=conflicts" >> "$GITHUB_OUTPUT"
 
-      - name: Run implementer in conflict mode
+      # Conflict mode, recheck mode, or both.
+      - name: Run the implementer
         id: run
-        if: steps.merge.outputs.result == 'conflicts'
+        if: >-
+          steps.merge.outputs.result == 'conflicts' ||
+          (steps.inputs.outputs.recheck == 'true' && steps.merge.outputs.result != 'human')
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           S2M_MAX_BUDGET_USD: ${{ steps.cfg.outputs.budget }}
         run: |
-          issue_args=()
-          [ -n "${{ steps.inputs.outputs.issue }}" ] && issue_args=(--issue "${{ steps.inputs.outputs.issue }}")
+          extra=()
+          [ -n "${{ steps.inputs.outputs.issue }}" ] && extra+=(--issue "${{ steps.inputs.outputs.issue }}")
+          [ "${{ steps.merge.outputs.result }}" = conflicts ] && \
+            extra+=(--conflicts "$RUNNER_TEMP/conflicts-note.md" --merged-in "$RUNNER_TEMP/merged-in.md")
+          [ "${{ steps.inputs.outputs.recheck }}" = true ] && extra+=(--recheck "$RUNNER_TEMP/recheck.md")
           "$RUNNER_TEMP/s2m/scripts/run-agent.sh" implementer . \
-            --unit "${{ steps.inputs.outputs.unit }}" ${issue_args[@]+"${issue_args[@]}"} \
-            --conflicts "$RUNNER_TEMP/conflicts-note.md" --merged-in "$RUNNER_TEMP/merged-in.md" \
+            --unit "${{ steps.inputs.outputs.unit }}" ${extra[@]+"${extra[@]}"} \
             > "$RUNNER_TEMP/summary.md" || true
           cat "$RUNNER_TEMP/summary.md"
           result="$(sed -n 's/.*s2m:result=\([a-z]*\).*/\1/p' "$RUNNER_TEMP/summary.md" | head -1)"
@@ -231,7 +259,9 @@ jobs:
 
       - name: Check the resolution
         id: check
-        if: steps.merge.outputs.result == 'clean' || steps.run.outputs.result == 'implemented'
+        if: >-
+          (steps.merge.outputs.result == 'clean' && steps.inputs.outputs.recheck != 'true') ||
+          steps.run.outputs.result == 'implemented'
         run: |
           s2m="$RUNNER_TEMP/s2m/scripts"
           if [ -f "$RUNNER_TEMP/conflicts.txt" ]; then
@@ -264,27 +294,43 @@ jobs:
           BASE: ${{ steps.cfg.outputs.base_branch }}
           ISSUE: ${{ steps.inputs.outputs.issue }}
           RESULT: ${{ steps.merge.outputs.result }}
+          RECHECK: ${{ steps.inputs.outputs.recheck }}
+          AGENT: ${{ steps.run.outputs.result }}
           P: ${{ steps.cfg.outputs.prefix }}
         run: |
           s2m="$RUNNER_TEMP/s2m/scripts"
           python3 "$s2m/s2m_github.py" post-questions "${{ steps.cfg.outputs.spec }}"
-          "$s2m/ci.sh" push-merge "🔀 Merge $BASE into #$PR"
+          if [ "$RESULT" != current ]; then
+            "$s2m/ci.sh" push-merge "🔀 Merge $BASE into #$PR"
+          elif [ -n "$(git status --porcelain)" ]; then
+            "$s2m/ci.sh" push-current "🔁 Update #$PR for spec changes"
+          else
+            echo "No code change needed; nothing to push."
+          fi
           if [ -f "$RUNNER_TEMP/renumbered.txt" ]; then
             awk '$1 == "renumbered" {print $4}' "$RUNNER_TEMP/renumbered.txt" | while IFS= read -r q; do
               python3 "$s2m/s2m_github.py" update-question-issue "$q"
             done
           fi
-          if [ "$RESULT" = conflicts ]; then
+          if [ -n "$AGENT" ]; then
             if [ -n "$ISSUE" ]; then
               grep -q "^Refs #$ISSUE" "$RUNNER_TEMP/summary.md" || printf '\nRefs #%s\n' "$ISSUE" >> "$RUNNER_TEMP/summary.md"
             fi
             gh pr edit "$PR" --body-file "$RUNNER_TEMP/summary.md"
-            { echo "<!-- s2m:conflicts -->"; cat "$RUNNER_TEMP/summary.md"; } > "$RUNNER_TEMP/comment.md"
+            # Only conflict resolutions count toward limits.max_fix_attempts.
+            { [ "$RESULT" = conflicts ] && echo "<!-- s2m:conflicts -->"
+              cat "$RUNNER_TEMP/summary.md"; } > "$RUNNER_TEMP/comment.md"
           else
             printf '<!-- s2m:agent=implementer -->\n<!-- s2m:conflicts -->\n🔀 Merged `%s` into this branch (no conflicts left after merging).\n' "$BASE" > "$RUNNER_TEMP/comment.md"
           fi
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
           gh pr edit "$PR" --remove-label "${P}needs-answer" >/dev/null 2>&1 || true
+          if [ "$RECHECK" = true ] && [ -n "$ISSUE" ]; then
+            gh issue edit "$ISSUE" --remove-label "${P}needs-recheck"
+            gh issue comment "$ISSUE" --body "🔁 #$PR now matches the changed requirements; it is reviewed again if its code changed.
+          <!-- s2m:agent=implementer -->
+          <!-- s2m:recheck-done=1 -->"
+          fi
 
       # Blocked: the clash needs a product decision. Only the new questions
       # are kept, as a spec PR from the default branch; this PR waits until
@@ -325,13 +371,13 @@ jobs:
           {
             echo "<!-- s2m:agent=implementer -->"
             echo "<!-- s2m:conflict-blocked-by=$ids -->"
-            echo "🔀 Resolving the conflict with the default branch needs a decision the spec does not make. This pull request waits for ${ids//,/, }; once answered, the conflict is resolved again with the answer."
+            echo "🔀 Updating this pull request (resolving a conflict or applying spec changes) needs a decision the spec does not make. It waits for ${ids//,/, }; once answered, it is updated again with the answer."
             echo
             cat "$RUNNER_TEMP/summary.md"
           } > "$RUNNER_TEMP/comment.md"
           gh pr edit "$PR" --add-label "${P}needs-answer"
           gh pr comment "$PR" --body-file "$RUNNER_TEMP/comment.md"
-          [ -n "$ISSUE" ] && gh issue comment "$ISSUE" --body "🔀 #$PR waits for ${ids//,/, } before its conflict can be resolved. <!-- s2m:agent=implementer -->"
+          [ -n "$ISSUE" ] && gh issue comment "$ISSUE" --body "🔀 #$PR waits for ${ids//,/, } before it can be updated. <!-- s2m:agent=implementer -->"
           true
 
       - name: Hand over to a human

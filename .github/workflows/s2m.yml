@@ -44,13 +44,15 @@ jobs:
       tools-ref: ${{ inputs.tools-ref }}
     secrets: inherit
 
-  # Also on the in-review label: GitHub runs no pull_request workflows for a
-  # PR that conflicts when it is opened (design §3.7).
+  # Also on the in-review label (GitHub runs no pull_request workflows for a
+  # PR that conflicts when it is opened, design §3.7) and on needs-recheck
+  # (a requirement changed under an open PR, design §8).
   resolve:
     if: >-
       contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name) ||
       (github.event_name == 'issues' && github.event.action == 'labeled' &&
-       github.event.label.name == format('{0}in-review', inputs.label-prefix))
+       (github.event.label.name == format('{0}in-review', inputs.label-prefix) ||
+        github.event.label.name == format('{0}needs-recheck', inputs.label-prefix)))
     uses: t5kit/spec-to-merge/.github/workflows/s2m-resolve.yml@main
     with:
       tools-repository: ${{ inputs.tools-repository }}
