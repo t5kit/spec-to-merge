@@ -160,7 +160,10 @@ changed (design §8):
 - a merged unit gets a follow-up unit that changes the code, planned by
   issue-planner and merged like any other unit.
 
-Both get the `needs-recheck` label until they match the spec again.
+Both get the `needs-recheck` label until they match the spec again. Open
+questions about a changed requirement get a comment showing the change; if
+the change already settles one, say so on the issue and it closes like any
+answered question.
 
 ## Getting notified
 

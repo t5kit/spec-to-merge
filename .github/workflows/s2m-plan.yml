@@ -42,8 +42,9 @@ jobs:
         id: cfg
         run: '"$RUNNER_TEMP/s2m/scripts/ci.sh" setup'
 
-      # Requirements that changed meaning in this push, and the units that
-      # were already merged or have work in progress on them (design §8).
+      # Requirements that changed meaning in this push, the units that were
+      # already merged or have work in progress on them, and the open
+      # questions about them (design §8).
       # Merged units flagged earlier but never followed up are found again
       # here, so a lost run heals itself on the next push or schedule.
       - name: Find units to recheck
@@ -132,7 +133,8 @@ jobs:
             "🗂️ Update plan" "$RUNNER_TEMP/summary.md" "${{ steps.cfg.outputs.prefix }}spec"
 
       # After the plan PR is open, so that s2m-resolve.yml (started by the
-      # label) waits for it before updating open PRs.
+      # label) waits for it before updating open PRs. Also notes the change
+      # on open questions about it.
       - name: Mark units to recheck
         if: always() && steps.recheck.outcome == 'success' && steps.bot.outputs.token != ''
         env:

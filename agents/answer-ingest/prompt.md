@@ -73,6 +73,12 @@ Read the new comments (and the earlier ones, for context). Decide one of:
   together; if they disagree, the latest comment from a person who answers
   wins only when it clearly overrides the earlier one ("let's go with
   Stripe instead"). Otherwise the question is unclear.
+  A comment saying that the current spec already settles the question, or
+  makes it unnecessary, also counts as answered. This happens when the spec
+  changed after the question was asked (the earlier comments then include a
+  note from the pipeline listing the change). Write that under `## Answer`,
+  remove the question from `open_blockers` or remove its assumption entry,
+  and change nothing else that the comment does not ask for.
 - **unclear**: the comments try to answer but leave something open that
   changes what gets built: a missing number, a choice between options left
   open, a contradiction, or an answer that raises a new decision of the

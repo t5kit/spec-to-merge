@@ -36,10 +36,13 @@ Commands:
                                 find units whose requirements changed meaning
                                 between <before> and HEAD (merged units and
                                 units with work in progress), plus merged
-                                units still waiting for a follow-up; write
-                                <dir>/recheck.json and <dir>/planner.md
+                                units still waiting for a follow-up, and open
+                                questions about the changed requirements;
+                                write <dir>/recheck.json, <dir>/planner.md and
+                                <dir>/questions.json
   recheck-mark <dir>            label the newly found units `needs-recheck`
-                                and record the change in a hidden comment
+                                and record the change in a hidden comment;
+                                note the change on those open questions
   recheck-followups <spec> <dir> <summary>
                                 after issue-planner: link merged units to
                                 their follow-up units, or clear the label of
@@ -378,7 +381,10 @@ def pending_answers(args):
             continue
         comments = gh_json("api", f"repos/{repo}/issues/{n}/comments", "--paginate") or []
         last = max((i for i, c in enumerate(comments) if ANSWER_TAG in (c.get("body") or "")), default=-1)
-        earlier, new, skipped = comments[:last + 1], [], 0
+        # Notes about spec changes since the question was asked are context.
+        earlier = comments[:last + 1] + [c for c in comments[last + 1:]
+                                         if "s2m:question-changed=" in (c.get("body") or "")]
+        new, skipped = [], 0
         for c in comments[last + 1:]:
             user = c.get("user") or {}
             if user.get("type") == "Bot" or "s2m:agent=" in (c.get("body") or ""):
@@ -563,9 +569,22 @@ def recheck_scan(args):
         for e in merged:
             f.write(f"### {e['unit']} {e['title']} (#{e['issue']})\n\n"
                     + render_changes(args.spec, e["reqs"], e["from"], head) + "\n")
-    print(f"merged={len(merged)} open={len(entries) - len(merged)}")
+    # Open questions about a changed requirement: their context may be out
+    # of date, so recheck-mark adds a note with the change.
+    notes = []
+    for qid, (fm, _) in sorted(question_files(args.spec).items()):
+        hit = sorted(changed & set(fm.get("affects") or []))
+        n = issue_number(fm)
+        if fm.get("status") == "open" and hit and n:
+            notes.append({"question": qid, "issue": n, "reqs": hit, "from": args.before, "to": head,
+                          "changes": render_changes(args.spec, hit, args.before, head)})
+    with open(os.path.join(args.dir, "questions.json"), "w") as f:
+        json.dump(notes, f, indent=1)
+    print(f"merged={len(merged)} open={len(entries) - len(merged)} questions={len(notes)}")
     for e in entries:
         print(f"  {e['unit']} #{e['issue']} {e['kind']}: {', '.join(e['reqs'])}", file=sys.stderr)
+    for q in notes:
+        print(f"  {q['question']} #{q['issue']} question: {', '.join(q['reqs'])}", file=sys.stderr)
 
 
 def recheck_mark(args):
@@ -584,6 +603,21 @@ def recheck_mark(args):
            f"🔁 {reqs} changed in {e['to'][:12]} after work on this unit started. {what}\n"
            + tag("recheck", f"{','.join(e['reqs'])} from={e['from']} to={e['to']}"), write=True)
         print(f"{e['unit']}: needs-recheck ({reqs})")
+    qpath = os.path.join(args.dir, "questions.json")
+    for q in json.load(open(qpath)) if os.path.exists(qpath) else []:
+        marker = tag("question-changed", f"{','.join(q['reqs'])} to={q['to']}")
+        n = str(q["issue"])
+        comments = gh_json("api", f"repos/{repo_name()}/issues/{n}/comments", "--paginate") or []
+        if any(marker in (c.get("body") or "") for c in comments):
+            continue  # already noted (a re-run of the same push)
+        reqs = ", ".join(q["reqs"])
+        gh("issue", "comment", n, "--body",
+           f"🔁 {reqs} changed in {q['to'][:12]} after this question was asked, so the context "
+           f"above may be out of date. The question is still open; answer it against the current "
+           f"spec. If the change already answers it or makes it unnecessary, reply saying so.\n\n"
+           f"<details><summary>What changed</summary>\n\n{q['changes']}\n</details>\n"
+           + marker, write=True)
+        print(f"{q['question']}: noted change to {reqs}")
 
 
 def recheck_followups(args):
