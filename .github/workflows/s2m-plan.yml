@@ -10,7 +10,7 @@ on:
         default: t5kit/spec-to-merge
       tools-ref:
         type: string
-        default: main
+        default: v0.1.0
 
 permissions:
   contents: read
