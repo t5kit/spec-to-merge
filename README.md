@@ -87,6 +87,11 @@ chat integration can watch them (see "Getting notified" in setup.md).
 - The implementer runs project commands while its API key is in the
   environment. Use a dedicated key with a spend limit.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately,
+as described in [SECURITY.md](SECURITY.md).
+
 ## License
 
 [Apache License 2.0](LICENSE)

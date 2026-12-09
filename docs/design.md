@@ -677,6 +677,8 @@ from the CI secret store via environment variables, never from this file.
 ```
 spec-to-merge/
 ├── CLAUDE.md                 # instructions for Claude Code working on this repo
+├── CONTRIBUTING.md
+├── SECURITY.md
 ├── README.md
 ├── LICENSE
 ├── docs/
@@ -692,7 +694,7 @@ spec-to-merge/
 ├── github-apps/              # manifests for the bot and reviewer GitHub Apps
 ├── templates/                # spec/ and caller-workflow templates for target repos
 ├── .github/workflows/        # s2m.yml (entry point called by target repos) and the s2m-*.yml stages
-├── scripts/                  # glue code (run-agent, run-sample, run-checks, validate_spec, ready_units, ...)
+├── scripts/                  # glue code (run-agent, run-sample, run-checks, validate_spec, ready_units, release, ...)
 └── examples/
     └── sample-project/       # fictional spec + inbox for testing and demos
 ```

@@ -75,6 +75,10 @@ expiry and a workspace spend limit.
    to `.github/workflows/spec-to-merge.yml`. It only forwards events to the
    pipeline's entry point, so later spec-to-merge versions do not need a
    new copy. If you set `labels.prefix`, set `label-prefix` in it too.
+   It calls `@main`, so you get every change as soon as it lands. To stay
+   on a release instead, replace `@main` with a tag from the
+   [releases page](https://github.com/t5kit/spec-to-merge/releases), for
+   example `@v0.1.0`; the whole pipeline then runs that version.
 3. Copy [templates/spec/](../templates/spec/) to `spec/` (or the `spec_dir`
    you configured), and create an `inbox/` directory.
 
