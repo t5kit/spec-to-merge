@@ -572,10 +572,12 @@ def recheck_scan(args):
     # Open questions about a changed requirement: their context may be out
     # of date, so recheck-mark adds a note with the change.
     notes = []
-    for qid, (fm, _) in sorted(question_files(args.spec).items()):
+    for qid, (fm, path) in sorted(question_files(args.spec).items()):
         hit = sorted(changed & set(fm.get("affects") or []))
         n = issue_number(fm)
-        if fm.get("status") == "open" and hit and n:
+        # A question added in the same push was asked against the new text.
+        asked_before = git("cat-file", "-e", f"{args.before}:{path}") is not None
+        if fm.get("status") == "open" and hit and n and asked_before:
             notes.append({"question": qid, "issue": n, "reqs": hit, "from": args.before, "to": head,
                           "changes": render_changes(args.spec, hit, args.before, head)})
     with open(os.path.join(args.dir, "questions.json"), "w") as f:
