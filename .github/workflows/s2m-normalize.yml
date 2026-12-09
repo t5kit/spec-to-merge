@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: s2m-normalize-${{ github.repository }}
@@ -41,10 +42,21 @@ jobs:
         id: cfg
         run: '"$RUNNER_TEMP/s2m/scripts/ci.sh" setup'
 
+      # One normalizer PR at a time: a second run would redo the same work
+      # from the same inputs, and the two PRs then conflict. The open PR's
+      # merge pushes to the default branch, which runs this again.
       - name: Anything to normalize?
         id: pre
         if: steps.cfg.outputs.run == 'true'
-        run: echo "needed=$("$RUNNER_TEMP/s2m/scripts/ci.sh" needs-normalize)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh pr list --state open --json headRefName -q '.[].headRefName' | grep -qE '^s2m/spec-[0-9]+$'; then
+            echo "A spec-normalizer PR is still open; its merge starts the next run."
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "needed=$("$RUNNER_TEMP/s2m/scripts/ci.sh" needs-normalize)" >> "$GITHUB_OUTPUT"
 
       - name: Run spec-normalizer
         if: steps.pre.outputs.needed == 'true'
