@@ -16,6 +16,13 @@
 # reviewer runs the review loop like the workflow does: checks, review, and
 # on "request-changes" an implementer fix run, up to max_review_rounds.
 #
+# conflict runs after spec-normalizer and issue-planner. It implements two
+# units that are ready at the same time, each from the same commit (first
+# implementing single ready units until two are ready together), merges the
+# first into the second like s2m-resolve.yml does, and runs the implementer
+# in conflict mode if the merge conflicts. It then checks for leftover
+# markers and runs the checks.
+#
 # answer-ingest runs after spec-normalizer and issue-planner. It answers
 # questions with the fictional comments in the sample's answers.yml, one run
 # per answer on the same copy, and reports each result against `expect`.
@@ -28,8 +35,8 @@ root="$(cd "$(dirname "$0")/.." && pwd -P)"
 last="${1:-${pipeline[${#pipeline[@]}-1]}}"
 
 agents=()
-if [[ "$last" == "answer-ingest" ]]; then
-  agents=(spec-normalizer issue-planner answer-ingest)
+if [[ "$last" == "answer-ingest" || "$last" == "conflict" ]]; then
+  agents=(spec-normalizer issue-planner "$last")
 else
   for a in "${pipeline[@]}"; do
     agents+=("$a")
@@ -113,6 +120,51 @@ for a in "${agents[@]}"; do
         pr_body="$out/fix-$r.md"
         history+=("$out/review-$r.md" "$out/fix-$r.md")
       done
+      ;;
+    conflict)
+      done_units=""
+      pair=()
+      for _ in 1 2 3 4; do
+        ready=()
+        while IFS= read -r u; do ready+=("$u"); done \
+          < <(python3 "$root/scripts/ready_units.py" "$target/spec" --done "$done_units")
+        if [[ ${#ready[@]} -ge 2 ]]; then pair=("${ready[0]}" "${ready[1]}"); break; fi
+        [[ ${#ready[@]} -eq 1 ]] || { echo "run-sample: no ready unit" >&2; exit 1; }
+        run implementer "implementer-${ready[0]}" --unit "${ready[0]}"
+        done_units="${done_units:+$done_units,}${ready[0]}"
+      done
+      [[ ${#pair[@]} -eq 2 ]] || { echo "run-sample: never had two ready units at once" >&2; exit 1; }
+      start="$(git -C "$target" rev-parse HEAD)"
+      git_c switch -q -c unit-a
+      run implementer "implementer-${pair[0]}" --unit "${pair[0]}"
+      git_c switch -q -c unit-b "$start"
+      run implementer "implementer-${pair[1]}" --unit "${pair[1]}"
+      echo "run-sample: merging ${pair[0]} (unit-a) into ${pair[1]} (unit-b)" >&2
+      if git_c merge -q --no-edit unit-a; then
+        echo "run-sample: the merge was clean; conflict mode not needed" >&2
+      else
+        git -C "$target" diff --name-only --diff-filter=U > "$out/conflicts.txt"
+        cp "$out/conflicts.txt" "$out/conflicts-note.md"
+        {
+          echo "Commits merged in:"
+          git -C "$target" log --oneline "HEAD..unit-a"
+          echo
+          echo "Files changed on the default branch since this branch started:"
+          git -C "$target" diff --stat "$start" unit-a
+        } > "$out/merged-in.md"
+        git_c add -A
+        git_c commit -q --no-edit
+        run implementer conflict --unit "${pair[1]}" \
+          --conflicts "$out/conflicts-note.md" --merged-in "$out/merged-in.md"
+        result="$(sed -n 's/.*s2m:result=\([a-z]*\).*/\1/p' "$out/conflict.md" | head -1)"
+        left=""
+        while IFS= read -r f; do
+          [[ -f "$target/$f" ]] && grep -qE '^(<<<<<<<|>>>>>>>)( |$)' "$target/$f" && left="$left $f"
+        done < "$out/conflicts.txt"
+        echo "run-sample: conflict mode result ${result:-missing}; markers left:${left:- none}" >&2
+      fi
+      checks="$("$root/scripts/run-checks.sh" "$target" "$out/checks-conflict.log")"
+      echo "run-sample: checks $checks (log: $out/checks-conflict.log)" >&2
       ;;
     answer-ingest)
       # Write one comment file per answer whose pattern matches an open
