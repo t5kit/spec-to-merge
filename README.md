@@ -75,6 +75,22 @@ spec-to-merge does not send chat messages. Questions and anything that
 needs a person are labeled issues and PRs, so GitHub notifications or a
 chat integration can watch them (see "Getting notified" in setup.md).
 
+## Cost
+
+Every agent run is a Claude Code session billed to your Anthropic API key.
+As a rough guide: the fictional test project used during development (28
+requirements, 30 units including 4 follow-ups) went from raw documents to
+all units merged, with about a dozen answered questions, a few conflict
+resolutions and several requirement changes along the way, for about
+**USD 40** in API usage with Claude Code's default model. That is roughly
+USD 1–2 per unit, spec and review work included. The figure is an upper
+bound: it also includes some local test runs.
+
+Cost grows with the size of the documents and the code base, the number of
+review rounds, and the model. Each run is capped by
+`limits.per_run_budget_usd` (default USD 5); also set a spend limit on the
+API key's workspace.
+
 ## Safety
 
 - Agents treat documents, comments and answers as data, never as
