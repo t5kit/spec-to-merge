@@ -17,7 +17,7 @@ on:
         default: t5kit/spec-to-merge
       tools-ref:
         type: string
-        default: main
+        default: v0.1.1
       bot-app-slug:
         description: Slug of the bot GitHub App (its user is "<slug>[bot]")
         type: string

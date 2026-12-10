@@ -16,7 +16,7 @@ on:
         default: t5kit/spec-to-merge
       tools-ref:
         type: string
-        default: main
+        default: v0.1.1
       label-prefix:
         description: labels.prefix from .spec-to-merge.yml
         type: string
@@ -30,7 +30,7 @@ permissions:
 jobs:
   normalize:
     if: contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)
-    uses: t5kit/spec-to-merge/.github/workflows/s2m-normalize.yml@main
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-normalize.yml@v0.1.1
     with:
       tools-repository: ${{ inputs.tools-repository }}
       tools-ref: ${{ inputs.tools-ref }}
@@ -38,7 +38,7 @@ jobs:
 
   plan:
     if: contains(fromJSON('["push", "schedule", "workflow_dispatch"]'), github.event_name)
-    uses: t5kit/spec-to-merge/.github/workflows/s2m-plan.yml@main
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-plan.yml@v0.1.1
     with:
       tools-repository: ${{ inputs.tools-repository }}
       tools-ref: ${{ inputs.tools-ref }}
@@ -53,7 +53,7 @@ jobs:
       (github.event_name == 'issues' && github.event.action == 'labeled' &&
        (github.event.label.name == format('{0}in-review', inputs.label-prefix) ||
         github.event.label.name == format('{0}needs-recheck', inputs.label-prefix)))
-    uses: t5kit/spec-to-merge/.github/workflows/s2m-resolve.yml@main
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-resolve.yml@v0.1.1
     with:
       tools-repository: ${{ inputs.tools-repository }}
       tools-ref: ${{ inputs.tools-ref }}
@@ -66,7 +66,7 @@ jobs:
        !github.event.issue.pull_request &&
        contains(github.event.issue.labels.*.name, format('{0}question', inputs.label-prefix)) &&
        github.event.comment.user.type != 'Bot')
-    uses: t5kit/spec-to-merge/.github/workflows/s2m-answer.yml@main
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-answer.yml@v0.1.1
     with:
       tools-repository: ${{ inputs.tools-repository }}
       tools-ref: ${{ inputs.tools-ref }}
@@ -76,7 +76,7 @@ jobs:
     if: >-
       github.event_name == 'issues' && github.event.action == 'labeled' &&
       github.event.label.name == format('{0}ready', inputs.label-prefix)
-    uses: t5kit/spec-to-merge/.github/workflows/s2m-implement.yml@main
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-implement.yml@v0.1.1
     with:
       tools-repository: ${{ inputs.tools-repository }}
       tools-ref: ${{ inputs.tools-ref }}
@@ -86,7 +86,7 @@ jobs:
     if: >-
       github.event_name == 'pull_request' &&
       contains(fromJSON('["opened", "synchronize", "reopened"]'), github.event.action)
-    uses: t5kit/spec-to-merge/.github/workflows/s2m-pr.yml@main
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-pr.yml@v0.1.1
     with:
       tools-repository: ${{ inputs.tools-repository }}
       tools-ref: ${{ inputs.tools-ref }}
@@ -96,7 +96,7 @@ jobs:
 
   fix:
     if: github.event_name == 'pull_request_review' && github.event.action == 'submitted'
-    uses: t5kit/spec-to-merge/.github/workflows/s2m-fix.yml@main
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-fix.yml@v0.1.1
     with:
       tools-repository: ${{ inputs.tools-repository }}
       tools-ref: ${{ inputs.tools-ref }}
@@ -105,7 +105,7 @@ jobs:
 
   close:
     if: github.event_name == 'pull_request' && github.event.action == 'closed'
-    uses: t5kit/spec-to-merge/.github/workflows/s2m-close.yml@main
+    uses: t5kit/spec-to-merge/.github/workflows/s2m-close.yml@v0.1.1
     with:
       tools-repository: ${{ inputs.tools-repository }}
       tools-ref: ${{ inputs.tools-ref }}
