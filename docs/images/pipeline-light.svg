@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 660" width="1280" height="660" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">spec-to-merge pipeline</title><desc id="d">After a one-time setup, you do two things: add documents to inbox and answer questions. Everything else is automatic: documents are normalized into spec, planned into issues, implemented as pull requests, reviewed with a bounded fix loop, auto-merged and closed. Doubts are classified; blockers become question issues, and answers are folded into the spec so held work resumes.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/></marker></defs>
+<rect x="0.5" y="0.5" width="1279" height="659" rx="12" fill="#ffffff" stroke="#d0d7de"/>
+<text x="60" y="52" font-size="21" font-weight="700" fill="#191919" text-anchor="start">After a one-time setup, you do two things. Everything else runs on its own.</text>
+<rect x="60" y="75" width="22" height="16" rx="4" fill="#e3f6f1" stroke="#00a888" stroke-width="3"/>
+<text x="90" y="88" font-size="14" font-weight="400" fill="#666666" text-anchor="start">you</text>
+<rect x="138.8" y="75" width="22" height="16" rx="4" fill="#e8f1fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="168.8" y="88" font-size="14" font-weight="400" fill="#666666" text-anchor="start">agent, automatic</text>
+<rect x="316.4" y="75" width="22" height="16" rx="4" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="346.4" y="88" font-size="14" font-weight="400" fill="#666666" text-anchor="start">GitHub / files, automatic</text>
+<rect x="60" y="136" width="200" height="66" rx="10" fill="#e3f6f1" stroke="#00a888" stroke-width="3"/>
+<rect x="72" y="125" width="46" height="22" rx="11" fill="#00a888"/>
+<text x="95" y="141" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">YOU</text>
+<text x="160.0" y="165" font-size="17" font-weight="700" fill="#191919" text-anchor="middle">add documents</text>
+<text x="160.0" y="187" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">commit them to inbox/</text>
+<rect x="300" y="136" width="200" height="66" rx="10" fill="#e8f1fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="400.0" y="165" font-size="17" font-weight="700" fill="#191919" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">spec-normalizer</text>
+<text x="400.0" y="187" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">normalize, ask</text>
+<rect x="540" y="136" width="200" height="66" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="640.0" y="165" font-size="17" font-weight="700" fill="#191919" text-anchor="middle">spec/</text>
+<text x="640.0" y="187" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">normalized spec</text>
+<rect x="780" y="136" width="200" height="66" rx="10" fill="#e8f1fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="880.0" y="165" font-size="17" font-weight="700" fill="#191919" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">issue-planner</text>
+<text x="880.0" y="187" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">one issue per unit</text>
+<rect x="1020" y="136" width="200" height="66" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="1120.0" y="165" font-size="17" font-weight="700" fill="#191919" text-anchor="middle">issues</text>
+<text x="1120.0" y="187" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">ready when unblocked</text>
+<rect x="60" y="312" width="200" height="66" rx="10" fill="#e8f1fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="160.0" y="341" font-size="17" font-weight="700" fill="#191919" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">implementer</text>
+<text x="160.0" y="363" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">tests first, then code</text>
+<rect x="300" y="312" width="200" height="66" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="400.0" y="341" font-size="17" font-weight="700" fill="#191919" text-anchor="middle">pull request</text>
+<text x="400.0" y="363" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">one per issue</text>
+<rect x="540" y="312" width="200" height="66" rx="10" fill="#e8f1fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="640.0" y="341" font-size="17" font-weight="700" fill="#191919" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">reviewer</text>
+<text x="640.0" y="363" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">against spec + criteria</text>
+<rect x="780" y="312" width="200" height="66" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="880.0" y="341" font-size="17" font-weight="700" fill="#191919" text-anchor="middle">auto-merge</text>
+<text x="880.0" y="363" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">checks + approval (GitHub)</text>
+<rect x="1020" y="312" width="200" height="66" rx="10" fill="#e8f1fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="1120.0" y="341" font-size="17" font-weight="700" fill="#191919" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">closer</text>
+<text x="1120.0" y="363" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">close, unblock next</text>
+<path d="M264,169.0 L294,169.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M504,169.0 L534,169.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M744,169.0 L774,169.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M984,169.0 L1014,169.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M264,345.0 L294,345.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M504,345.0 L534,345.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M744,345.0 L774,345.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M984,345.0 L1014,345.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M1120.0,206 L1120.0,251.0 L160.0,251.0 L160.0,298" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<text x="640.0" y="243.0" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">a ready issue starts the implementer</text>
+<path d="M640.0,382 C640.0,422 400.0,422 400.0,386" stroke="#8c959f" stroke-width="2" fill="none" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<text x="520.0" y="430" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">changes requested: fix (bounded)</text>
+<path d="M40,452 L1240,452" stroke="#d0d7de" stroke-width="1"/>
+<text x="60" y="486" font-size="19" font-weight="700" fill="#191919" text-anchor="start">When something is unclear (any agent)</text>
+<rect x="60" y="510" width="200" height="66" rx="10" fill="#e8f1fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="160.0" y="539" font-size="17" font-weight="700" fill="#191919" text-anchor="middle">sort the doubt</text>
+<text x="160.0" y="561" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">blocker / assumption / nit</text>
+<rect x="300" y="510" width="200" height="66" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="400.0" y="539" font-size="17" font-weight="700" fill="#191919" text-anchor="middle">question issue</text>
+<text x="400.0" y="561" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">only blockers hold work</text>
+<rect x="540" y="510" width="200" height="66" rx="10" fill="#e3f6f1" stroke="#00a888" stroke-width="3"/>
+<rect x="552" y="499" width="46" height="22" rx="11" fill="#00a888"/>
+<text x="575" y="515" font-size="12.5" font-weight="700" fill="#ffffff" text-anchor="middle">YOU</text>
+<text x="640.0" y="539" font-size="17" font-weight="700" fill="#191919" text-anchor="middle">answer</text>
+<text x="640.0" y="561" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">a comment on the issue</text>
+<rect x="780" y="510" width="200" height="66" rx="10" fill="#e8f1fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="880.0" y="539" font-size="17" font-weight="700" fill="#191919" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">answer-ingest</text>
+<text x="880.0" y="561" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">fold the answer in</text>
+<rect x="1020" y="510" width="200" height="66" rx="10" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
+<text x="1120.0" y="539" font-size="17" font-weight="700" fill="#191919" text-anchor="middle">spec/ updated</text>
+<text x="1120.0" y="561" font-size="13.5" font-weight="400" fill="#666666" text-anchor="middle">held work resumes</text>
+<path d="M264,543.0 L294,543.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M504,543.0 L534,543.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M744,543.0 L774,543.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<path d="M984,543.0 L1014,543.0" stroke="#8c959f" stroke-width="2" fill="none" marker-end="url(#arrow)"/>
+<text x="60" y="632" font-size="14" font-weight="400" fill="#666666" text-anchor="start">Work waits for you only when a loop or budget limit is hit (label s2m:needs-human)  ·  paused: true stops everything</text>
+</svg>
