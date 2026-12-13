@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">spec-to-merge</title><desc id="d">Social preview card.</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f1a33"/><stop offset="1" stop-color="#1d2b5a"/></linearGradient></defs>
+<rect width="1280" height="640" fill="url(#bg)"/>
+<path d="M386.5,175.0 L923.0,175.0" stroke="#7aa7e0" stroke-opacity="0.6" stroke-width="3.625" stroke-dasharray="8.7 8.7" fill="none"/>
+<rect x="270.5" y="105.4" width="81.2" height="104.39999999999999" rx="8.7" fill="#e8eef8" fill-opacity="0.45" stroke="#9fb7da" stroke-width="1.74"/>
+<rect x="277.75" y="112.65" width="81.2" height="104.39999999999999" rx="8.7" fill="#e8eef8" fill-opacity="0.7" stroke="#9fb7da" stroke-width="1.74"/>
+<rect x="285.0" y="119.9" width="81.2" height="104.39999999999999" rx="8.7" fill="#e8eef8" fill-opacity="1.0" stroke="#9fb7da" stroke-width="1.74"/>
+<rect x="298.05" y="140.2" width="55.1" height="5.075" rx="2.465" fill="#7f97bd"/>
+<rect x="298.05" y="156.15" width="40.6" height="5.075" rx="2.465" fill="#7f97bd"/>
+<rect x="298.05" y="172.1" width="55.1" height="5.075" rx="2.465" fill="#7f97bd"/>
+<rect x="298.05" y="188.05" width="40.6" height="5.075" rx="2.465" fill="#7f97bd"/>
+<rect x="298.05" y="204.0" width="55.1" height="5.075" rx="2.465" fill="#7f97bd"/>
+<circle cx="466.25" cy="175.0" r="33.35" fill="#257de0" stroke="#9cc8ff" stroke-width="2.9"/>
+<circle cx="466.25" cy="175.0" r="10.15" fill="#ffffff"/>
+<text x="466.25" y="244.6" font-size="20" font-weight="400" fill="#c9d4ee" text-anchor="middle">normalize</text>
+<circle cx="589.5" cy="175.0" r="33.35" fill="#257de0" stroke="#9cc8ff" stroke-width="2.9"/>
+<circle cx="589.5" cy="175.0" r="10.15" fill="#ffffff"/>
+<text x="589.5" y="244.6" font-size="20" font-weight="400" fill="#c9d4ee" text-anchor="middle">plan</text>
+<circle cx="712.75" cy="175.0" r="33.35" fill="#257de0" stroke="#9cc8ff" stroke-width="2.9"/>
+<circle cx="712.75" cy="175.0" r="10.15" fill="#ffffff"/>
+<text x="712.75" y="244.6" font-size="20" font-weight="400" fill="#c9d4ee" text-anchor="middle">implement</text>
+<circle cx="836.0" cy="175.0" r="33.35" fill="#257de0" stroke="#9cc8ff" stroke-width="2.9"/>
+<circle cx="836.0" cy="175.0" r="10.15" fill="#ffffff"/>
+<text x="836.0" y="244.6" font-size="20" font-weight="400" fill="#c9d4ee" text-anchor="middle">review</text>
+<rect x="441.6" y="53.2" width="49.3" height="43.5" rx="11.6" fill="#f47230"/>
+<path d="M457.54999999999995,96.7 L466.25,134.4 L474.95,96.7 Z" fill="#f47230"/>
+<text x="466.25" y="85.10000000000001" font-size="32" font-weight="700" fill="#ffffff" text-anchor="middle">?</text>
+<circle cx="966.5" cy="175.0" r="43.5" fill="#8957e5"/>
+<path d="M953.45,156.15 L953.45,193.85" stroke="#ffffff" stroke-width="4.35" fill="none"/>
+<path d="M953.45,163.4 Q953.45,183.7 976.6500000000001,183.7" stroke="#ffffff" stroke-width="4.35" fill="none"/>
+<circle cx="953.45" cy="156.15" r="6.5249999999999995" fill="#8957e5" stroke="#ffffff" stroke-width="4.35"/>
+<circle cx="953.45" cy="193.85" r="6.5249999999999995" fill="#8957e5" stroke="#ffffff" stroke-width="4.35"/>
+<circle cx="981.0" cy="183.7" r="6.5249999999999995" fill="#8957e5" stroke="#ffffff" stroke-width="4.35"/>
+<text x="966.5" y="250.39999999999998" font-size="20" font-weight="400" fill="#c9d4ee" text-anchor="middle">merged</text>
+<text x="80" y="400" font-size="56" font-weight="700" fill="#ffffff" text-anchor="start">spec-to-merge</text>
+<text x="82" y="444.0" font-size="23" font-weight="400" fill="#c9d4ee" text-anchor="start">From raw spec documents to merged pull requests</text>
+<text x="82" y="476.0" font-size="17" font-weight="400" fill="#8fa4cc" text-anchor="start">Agents ask instead of guessing. Every answer becomes part of the spec.</text>
+<rect x="82" y="520" width="208.79999999999998" height="40.0" rx="20.0" fill="#257de0"/>
+<text x="186.39999999999998" y="546.0" font-size="17" font-weight="600" fill="#ffffff" text-anchor="middle">Claude Code agents</text>
+<rect x="302.79999999999995" y="520" width="170.4" height="40.0" rx="20.0" fill="none" stroke="#5b7fc0" stroke-width="1.5"/>
+<text x="387.99999999999994" y="546.0" font-size="17" font-weight="400" fill="#c9d4ee" text-anchor="middle">GitHub Actions</text>
+<rect x="485.19999999999993" y="520" width="132.0" height="40.0" rx="20.0" fill="none" stroke="#5b7fc0" stroke-width="1.5"/>
+<text x="551.1999999999999" y="546.0" font-size="17" font-weight="400" fill="#c9d4ee" text-anchor="middle">Apache-2.0</text>
+</svg>

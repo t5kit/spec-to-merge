@@ -1,3 +1,5 @@
+<p align="center"><img alt="spec-to-merge: from raw spec documents to merged pull requests" src="docs/images/banner.svg" width="100%"></p>
+
 # spec-to-merge
 
 From raw specification documents to merged pull requests, unattended.
@@ -8,6 +10,11 @@ Agents ask instead of guessing, and every answer becomes part of the spec.
 > only test documents first.
 
 ## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/pipeline-dark.svg">
+  <img alt="Pipeline: you add documents to inbox/ and answer questions; agents normalize the spec, plan issues, implement, review, and GitHub auto-merges; doubts become question issues and answers are folded back into the spec" src="docs/images/pipeline-light.svg" width="100%">
+</picture>
 
 You commit specification documents to an `inbox/` directory. A set of
 Claude Code agents, run by GitHub Actions, takes them from there:
